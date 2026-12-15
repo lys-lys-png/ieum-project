@@ -1,0 +1,18 @@
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 5Gi}
+grafana:
+  service: {type: ClusterIP}
+  persistence: {enabled: true, size: 2Gi}
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password

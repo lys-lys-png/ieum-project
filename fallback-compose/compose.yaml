@@ -1,0 +1,22 @@
+# Temporary synthetic development only, not K8s completion.
+services:
+  pgvector:
+    image: ${PGVECTOR_IMAGE:?set approved image}
+    environment:
+      POSTGRES_DB: safedesk
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set password}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  minio:
+    image: ${MINIO_IMAGE:?set approved image}
+    command: [server, /data, --console-address, ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set user}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set password}
+    ports: ["127.0.0.1:19000:9000", "127.0.0.1:19001:9001"]
+    volumes: ["miniodata:/data"]
+volumes:
+  pgdata:
+  miniodata:

@@ -1,0 +1,5 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Day 1: storage only. Add validated model, apps and policies on their respective days.
+resources:
+- ../../base/data

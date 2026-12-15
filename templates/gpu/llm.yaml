@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: llm, namespace: app}
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # GPU 1장 환경의 동시 구동 방지
+  selector:
+    matchLabels: {app: llm}
+  template:
+    metadata:
+      labels: {app: llm}
+    spec:
+      containers:
+        - name: vllm
+          image: REPLACE_APPROVED_VLLM_IMAGE_DIGEST
+          args:
+            - --model
+            - /models/REPLACE_MODEL_DIRECTORY
+            - --served-model-name
+            - safedesk-local
+            - --host
+            - '0.0.0.0'
+            - --port
+            - '8000'
+            - --max-model-len
+            - '2048'
+            - --max-num-seqs
+            - '4'
+            - --gpu-memory-utilization
+            - '0.8'
+          env:
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef: {name: llm-runtime, key: api-key}
+            - {name: HF_HUB_OFFLINE, value: '1'}
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: '2', memory: 8Gi, nvidia.com/gpu: 1}
+            limits: {cpu: '4', memory: 16Gi, nvidia.com/gpu: 1}
+          startupProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: REPLACE_MODEL_PVC}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: llm, namespace: app}
+spec:
+  type: ClusterIP
+  selector: {app: llm}
+  ports:
+    - {name: http, port: 8000, targetPort: 8000}

@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedding
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: embedding
+  template:
+    metadata:
+      labels:
+        app: embedding
+    spec:
+      containers:
+      - name: embedding
+        image: REPLACE_EMBEDDING_IMAGE
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        env:
+        - name: EMBEDDING_MODEL_ID
+          value: REPLACE_EMBEDDING_MODEL_ID
+        - name: NORMALIZE_EMBEDDINGS
+          value: 'true'
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embedding
+  namespace: app
+  labels:
+    app: embedding
+spec:
+  type: ClusterIP
+  selector:
+    app: embedding
+  ports:
+  - name: http
+    port: 8000
+    targetPort: http

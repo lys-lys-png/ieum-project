@@ -1,0 +1,29 @@
+# Local credentials, model weights and test output
+.env
+*.env
+!.env.example
+*.pem
+*.key
+*.kubeconfig
+kubeconfig
+**/model/
+**/models/
+**/__pycache__/
+*.pyc
+.venv/
+*.log
+*.gguf
+*.safetensors
+
+# Local environment overrides
+.env.*
+!.env.example
+
+# SSH private keys
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.ppk
+*.p12
+*.pfx

@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: safedesk-internal
+  namespace: argocd
+spec:
+  sourceRepos: [REPLACE_GIT_URL]
+  destinations:
+    - {server: 'https://kubernetes.default.svc', namespace: app}
+    - {server: 'https://kubernetes.default.svc', namespace: data}
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: safedesk-internal
+  namespace: argocd
+spec:
+  project: safedesk-internal
+  source:
+    repoURL: REPLACE_GIT_URL
+    targetRevision: REPLACE_APPROVED_BRANCH
+    path: k8s/overlays/cpu
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
