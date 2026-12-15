@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.local
+.env.seoul
+.env.h200
+.env.tokyo
+!.env.example
+!.env.*.example
+.DS_Store
+*.log

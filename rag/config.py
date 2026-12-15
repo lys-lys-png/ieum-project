@@ -1,0 +1,53 @@
+import os
+from dataclasses import dataclass
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass
+class Settings:
+    APP_NAME: str = os.getenv("APP_NAME", "IEUM AI")
+    ROUTE_MODE: str = os.getenv("ROUTE_MODE", "general").lower()  # general | confidential
+    AUTH_MODE: str = os.getenv("AUTH_MODE", "dev_bypass").lower()  # dev_bypass | jwt
+    INTERNAL_JWT_SECRET: str = os.getenv("INTERNAL_JWT_SECRET", "ieum-dev-secret-change-in-prod")
+    INTERNAL_JWT_AUDIENCE: str = os.getenv("INTERNAL_JWT_AUDIENCE", "rag")
+    STARTUP_VERIFY_EMBEDDING: bool = os.getenv("STARTUP_VERIFY_EMBEDDING", "true").lower() == "true"
+
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://rag_user:rag_password@localhost:5432/ieum_db")
+    DB_POOL_MIN: int = int(os.getenv("DB_POOL_MIN", "1"))
+    DB_POOL_MAX: int = int(os.getenv("DB_POOL_MAX", "10"))
+
+    EMBEDDING_MODE: str = os.getenv("EMBEDDING_MODE", "mock").lower()  # mock | bedrock | openai_compatible
+    EMBEDDING_MODEL_ID: str = os.getenv("EMBEDDING_MODEL_ID", "mock-embed-v1")
+    EMBEDDING_DIM: int = int(os.getenv("EMBEDDING_DIM", "4"))
+    EMBEDDING_BASE_URL: str = os.getenv("EMBEDDING_BASE_URL", "http://localhost:8002/v1")
+
+    LLM_MODE: str = os.getenv("LLM_MODE", "mock").lower()  # mock | bedrock | vllm
+    BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
+    VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://localhost:8001/v1")
+    VLLM_MODEL_ID: str = os.getenv("VLLM_MODEL_ID", "meta-llama/Llama-3.1-8B-Instruct")
+    LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "512"))
+    LLM_TIMEOUT_SEC: float = float(os.getenv("LLM_TIMEOUT_SEC", "15.0"))
+
+    AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()  # mock | live | disabled
+    AWS_ALLOWED_REGION: str = os.getenv("AWS_ALLOWED_REGION", "ap-northeast-2")
+    MIN_SIMILARITY_SCORE: float = float(os.getenv("MIN_SIMILARITY_SCORE", "0.45"))
+    TOP_K: int = int(os.getenv("TOP_K", "5"))
+
+    def validate_security(self) -> None:
+        if self.ROUTE_MODE not in ("general", "confidential"):
+            raise RuntimeError(f"Invalid ROUTE_MODE: {self.ROUTE_MODE}")
+        if self.ROUTE_MODE == "confidential":
+            if self.LLM_MODE == "bedrock":
+                raise RuntimeError("SECURITY VIOLATION: Bedrock LLM is forbidden in confidential route!")
+            if self.EMBEDDING_MODE == "bedrock":
+                raise RuntimeError("SECURITY VIOLATION: Bedrock Embedding is forbidden in confidential route!")
+            if self.AWS_TOOLS_MODE == "live":
+                raise RuntimeError("SECURITY VIOLATION: Live AWS tools are forbidden in confidential route!")
+        if self.AUTH_MODE == "jwt":
+            if not self.INTERNAL_JWT_SECRET or self.INTERNAL_JWT_SECRET.startswith("ieum-dev-secret"):
+                raise RuntimeError("SECURITY VIOLATION: Production JWT mode cannot use default dev secret!")
+
+
+settings = Settings()
