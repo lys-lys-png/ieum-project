@@ -27,3 +27,25 @@ id_ed25519.*
 *.ppk
 *.p12
 *.pfx
+
+# Vagrant local machine state
+.vagrant/
+*.box
+*.vdi
+*.vmdk
+*.vbox
+*.vbox-prev
+*.ova
+*.iso
+
+
+# Vagrant local state
+.vagrant/
+*.box
+*.vdi
+*.vmdk
+*.vbox
+*.vbox-prev
+*.ova
+*.iso
+
