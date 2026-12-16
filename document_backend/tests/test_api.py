@@ -77,3 +77,56 @@ def test_auth(setup,claims,code):
 def test_invalid(setup,data,code):
     assert post(data,headers()).status_code == code
     assert not list(setup[0].iterdir())
+
+def test_rag_contract(setup, monkeypatch):
+    """Exercise the RAG projection with a synthetic vector and a private schema."""
+    from worker.chunker import chunk_pdf
+    from tests.test_worker import pdf
+    from psycopg.rows import dict_row
+
+    monkeypatch.setenv("MAX_PDF_BYTES", "10485760")
+    root, _ = setup
+    response = post(pdf("", "연차규정"), headers())
+    assert response.status_code == 202, response.text
+    body = response.json()
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as db:
+        meta = db.execute("""
+            SELECT id AS document_id, version, department, classification, storage_key
+            FROM documents WHERE id=%s
+        """, (body["document_id"],)).fetchone()
+        data = (root / meta.pop("storage_key")).read_bytes()
+        chunk, = chunk_pdf(data, **meta)
+        assert chunk.page == 2
+        db.execute("UPDATE documents SET model_id='mock-embed-v1', dimensions=4 WHERE id=%s",
+                   (chunk.document_id,))
+        db.execute("""
+            INSERT INTO chunks(document_id,version,chunk_index,page,content,model_id,dimensions,embedding)
+            VALUES (%s,%s,%s,%s,%s,'mock-embed-v1',4,'[1,0,0,0]')
+        """, (chunk.document_id, chunk.version, chunk.chunk_index, chunk.page, chunk.content))
+
+        def search(dept):
+            vector = "[1,0,0,0]"
+            return db.execute("""
+                SELECT
+                c.document_id::text || ':v' || c.version::text || ':' || c.chunk_index::text AS chunk_id,
+                c.document_id::text AS doc_id,
+                c.version,
+                c.page,
+                c.content,
+                1 - (c.embedding <=> %s::vector) AS similarity
+            FROM chunks c
+            JOIN documents d
+              ON c.document_id = d.id AND c.version = d.version
+            WHERE d.status = 'READY'
+              AND (d.department = %s OR %s = TRUE)
+              AND d.classification = ANY(%s)
+              AND c.model_id = %s
+              AND c.dimensions = %s
+            ORDER BY c.embedding <=> %s::vector ASC
+            LIMIT %s;
+            """, (vector, dept, False, ["CONFIDENTIAL"], "mock-embed-v1", 4, vector, 5)).fetchall()
+
+        assert search("HR") == []
+        db.execute("UPDATE documents SET status='READY' WHERE id=%s", (chunk.document_id,))
+        assert search("IT") == []
+        assert search("HR") == [chunk.as_source() | {"similarity": 1.0}]
