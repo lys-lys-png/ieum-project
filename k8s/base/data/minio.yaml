@@ -29,7 +29,8 @@ spec:
     spec:
       containers:
         - name: minio
-          image: REPLACE_MINIO_IMAGE
+          image: cgr.dev/chainguard/minio:latest
+          imagePullPolicy: IfNotPresent
           args: [server, /data, --console-address, ':9001']
           envFrom:
             - secretRef: {name: minio-bootstrap}

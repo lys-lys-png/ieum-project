@@ -35,7 +35,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: REPLACE_PGVECTOR_IMAGE
+          image: pgvector/pgvector:pg16
           ports:
             - {containerPort: 5432}
           envFrom:
