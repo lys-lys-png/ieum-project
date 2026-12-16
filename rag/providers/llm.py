@@ -27,6 +27,9 @@ class VLLMOpenAICompatibleProvider(BaseLLMProvider):
         if self._http_client is None:
             self._http_client = httpx.Client(timeout=settings.LLM_TIMEOUT_SEC)
         url = f"{settings.VLLM_BASE_URL.rstrip('/')}/chat/completions"
+        headers = {}
+        if settings.VLLM_API_KEY:
+            headers["Authorization"] = f"Bearer {settings.VLLM_API_KEY}"
         payload = {
             "model": settings.VLLM_MODEL_ID,
             "messages": [
@@ -35,8 +38,9 @@ class VLLMOpenAICompatibleProvider(BaseLLMProvider):
             ],
             "temperature": 0.1,
             "max_tokens": settings.LLM_MAX_TOKENS,
+            "stream": False,
         }
-        resp = self._http_client.post(url, json=payload)
+        resp = self._http_client.post(url, json=payload, headers=headers)
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"]
 

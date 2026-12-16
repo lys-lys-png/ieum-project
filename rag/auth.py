@@ -30,20 +30,35 @@ def verify_internal_token(
 
     token = authorization.split(" ", 1)[1]
     try:
-        payload = jwt.decode(
-            token,
-            settings.INTERNAL_JWT_SECRET,
-            algorithms=["HS256"],
-            audience=settings.INTERNAL_JWT_AUDIENCE,
-            options={"require": ["exp", "sub", "role", "department"]},
-        )
+        decode_kwargs = {
+            "algorithms": ["HS256"],
+            "audience": settings.INTERNAL_JWT_AUDIENCE,
+            "options": {"require": ["exp", "sub", "role", "department"]},
+        }
+        if settings.INTERNAL_JWT_ISSUER:
+            decode_kwargs["issuer"] = settings.INTERNAL_JWT_ISSUER
+
+        payload = jwt.decode(token, settings.INTERNAL_JWT_SECRET, **decode_kwargs)
         role = str(payload["role"]).upper()
         if role not in ("EMPLOYEE", "ADMIN"):
             raise ValueError(f"Unsupported role claim: {role}")
-        raw_classes = payload.get("allowed_classifications", ["GENERAL"])
+
+        # E의 단일 classification 클레임과 리스트형 allowed_classifications 모두 호환
+        # UNCLASSIFIED 문서는 외부 유출 방지를 위해 기본 검색 허용 목록에서 제외
+        if "allowed_classifications" in payload:
+            raw_classes = payload["allowed_classifications"]
+        elif "classification" in payload:
+            raw_classes = [payload["classification"]]
+        else:
+            raw_classes = ["GENERAL"]
+
+        if isinstance(raw_classes, str):
+            raw_classes = [c.strip() for c in raw_classes.split(",") if c.strip()]
+
         valid_classes = [str(c).upper() for c in raw_classes if str(c).upper() in ("GENERAL", "CONFIDENTIAL")]
         if not valid_classes:
             valid_classes = ["GENERAL"]
+
         return VerifiedUserContext(
             user_id=str(payload["sub"]),
             role=role,

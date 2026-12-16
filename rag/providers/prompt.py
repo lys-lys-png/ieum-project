@@ -1,5 +1,6 @@
 import json
 from typing import List, Dict, Any, Optional
+from rag.config import settings
 from rag.schemas import AwsOpsEvidence
 
 SYSTEM_PROMPT = """당신은 기업용 보안 AI 어시스턴트 IEUM AI입니다.
@@ -17,13 +18,26 @@ def build_user_prompt(
     chunks: List[Dict[str, Any]],
     ops_evidence: Optional[List[AwsOpsEvidence]] = None,
 ) -> str:
+    """B의 H200 vLLM(--max-model-len 2048) 컨텍스트 한도를 넘지 않도록 청크 길이를 안전 절단"""
     sections = []
+    budget = max(500, settings.MAX_PROMPT_CHARS - len(query) - 400)
+
     if chunks:
-        context_lines = [
-            f"[{i}] (doc_id={c['doc_id']}, v{c['version']}, p.{c['page']}, chunk={c['chunk_id']})\n{c['content']}"
-            for i, c in enumerate(chunks, 1)
-        ]
-        sections.append("[참고 문서]\n" + "\n\n".join(context_lines))
+        context_lines = []
+        used = 0
+        for i, c in enumerate(chunks, 1):
+            header = f"[{i}] (doc_id={c['doc_id']}, v{c['version']}, p.{c['page']}, chunk={c['chunk_id']})\n"
+            body = str(c["content"])
+            remain = budget - used - len(header)
+            if remain <= 0:
+                break
+            if len(body) > remain:
+                body = body[:remain] + "..."
+            entry = header + body
+            context_lines.append(entry)
+            used += len(entry)
+        if context_lines:
+            sections.append("[참고 문서]\n" + "\n\n".join(context_lines))
 
     if ops_evidence:
         ops_lines = [

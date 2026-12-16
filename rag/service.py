@@ -40,7 +40,7 @@ class RagService:
     def answer_question(self, req: ChatRequest, user: VerifiedUserContext) -> ChatResponse:
         t0 = time.perf_counter()
 
-        # 일반 경로는 항상 GENERAL만, 기밀 경로는 사용자 허용 등급 사용
+        # 일반 경로는 항상 GENERAL만 허용 (CONFIDENTIAL 및 UNCLASSIFIED 외부 유출 차단)
         allowed_classes = ["GENERAL"] if settings.ROUTE_MODE == "general" else list(user.allowed_classifications)
         query_vec = self.embedder.embed_query(req.question)
 
@@ -51,6 +51,7 @@ class RagService:
             is_admin=(user.role == "ADMIN"),
             allowed_classifications=allowed_classes,
             embedding_model_id=settings.EMBEDDING_MODEL_ID,
+            embedding_dim=settings.EMBEDDING_DIM,
             top_k=top_k,
         )
 

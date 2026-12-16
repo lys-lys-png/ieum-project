@@ -7,6 +7,7 @@ from rag.service import RagService
 from rag.providers.llm import FailingLLMProvider
 
 client = TestClient(main_module.app)
+DOC_HR_ID = "11111111-1111-1111-1111-111111111111"
 
 
 def test_healthz_propagates_request_id_header():
@@ -32,7 +33,7 @@ def test_chat_endpoint_returns_200_and_citations():
     assert res.headers["x-request-id"] == "trace-chat-200"
     body = res.json()
     assert body["status"] == "ok"
-    assert body["citations"][0]["doc_id"] == "doc-hr-001"
+    assert body["citations"][0]["doc_id"] == DOC_HR_ID
 
 
 def test_chat_jwt_mode_returns_401_on_missing_token(monkeypatch):
@@ -53,12 +54,14 @@ def test_chat_jwt_mode_returns_200_with_valid_token(monkeypatch):
     secret = "prod-test-secret-32chars-minimum!"
     monkeypatch.setattr(settings, "AUTH_MODE", "jwt")
     monkeypatch.setattr(settings, "INTERNAL_JWT_SECRET", secret)
+    monkeypatch.setattr(settings, "INTERNAL_JWT_ISSUER", "ieum-gateway")
     token = jwt.encode(
         {
+            "iss": "ieum-gateway",
             "sub": "emp-001",
             "role": "EMPLOYEE",
             "department": "HR",
-            "allowed_classifications": ["GENERAL"],
+            "classification": "GENERAL",
             "aud": settings.INTERNAL_JWT_AUDIENCE,
             "exp": int(time.time()) + 300,
         },

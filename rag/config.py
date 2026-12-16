@@ -11,6 +11,7 @@ class Settings:
     ROUTE_MODE: str = os.getenv("ROUTE_MODE", "general").lower()  # general | confidential
     AUTH_MODE: str = os.getenv("AUTH_MODE", "dev_bypass").lower()  # dev_bypass | jwt
     INTERNAL_JWT_SECRET: str = os.getenv("INTERNAL_JWT_SECRET", "ieum-dev-secret-change-in-prod")
+    INTERNAL_JWT_ISSUER: str = os.getenv("INTERNAL_JWT_ISSUER", "ieum-gateway")
     INTERNAL_JWT_AUDIENCE: str = os.getenv("INTERNAL_JWT_AUDIENCE", "rag")
     STARTUP_VERIFY_EMBEDDING: bool = os.getenv("STARTUP_VERIFY_EMBEDDING", "true").lower() == "true"
 
@@ -21,14 +22,16 @@ class Settings:
     EMBEDDING_MODE: str = os.getenv("EMBEDDING_MODE", "mock").lower()  # mock | bedrock | openai_compatible
     EMBEDDING_MODEL_ID: str = os.getenv("EMBEDDING_MODEL_ID", "mock-embed-v1")
     EMBEDDING_DIM: int = int(os.getenv("EMBEDDING_DIM", "4"))
-    EMBEDDING_BASE_URL: str = os.getenv("EMBEDDING_BASE_URL", "http://localhost:8002/v1")
+    EMBEDDING_BASE_URL: str = os.getenv("EMBEDDING_BASE_URL", "http://embedding.app.svc.cluster.local:8000/v1")
 
     LLM_MODE: str = os.getenv("LLM_MODE", "mock").lower()  # mock | bedrock | vllm
     BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
-    VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://localhost:8001/v1")
-    VLLM_MODEL_ID: str = os.getenv("VLLM_MODEL_ID", "meta-llama/Llama-3.1-8B-Instruct")
+    VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://llm.app.svc.cluster.local:8000/v1")
+    VLLM_MODEL_ID: str = os.getenv("VLLM_MODEL_ID", "safedesk-local")
+    VLLM_API_KEY: str = os.getenv("VLLM_API_KEY", "")
     LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "512"))
     LLM_TIMEOUT_SEC: float = float(os.getenv("LLM_TIMEOUT_SEC", "15.0"))
+    MAX_PROMPT_CHARS: int = int(os.getenv("MAX_PROMPT_CHARS", "3200"))
 
     AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()  # mock | live | disabled
     AWS_ALLOWED_REGION: str = os.getenv("AWS_ALLOWED_REGION", "ap-northeast-2")

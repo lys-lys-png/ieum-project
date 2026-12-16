@@ -47,12 +47,16 @@ class VectorRepository:
             return False
 
     def verify_embedding_contract(self, expected_model_id: str, expected_dim: int) -> None:
-        """기동 시 DB의 모든 READY 활성 벡터 모델 ID·차원이 설정과 일치하는지 검사 (Fail-Fast)"""
+        """기동 시 E 스키마(model_id, dimensions) 기준 READY 청크의 모델·차원 일치 검증 (Fail-Fast)"""
         sql = """
-            SELECT DISTINCT c.embedding_model_id, vector_dims(c.embedding) AS dim
+            SELECT DISTINCT
+                c.model_id,
+                c.dimensions,
+                vector_dims(c.embedding) AS actual_dim
             FROM chunks c
-            JOIN documents d ON c.document_id = d.id AND c.version = d.version
-            WHERE d.status = 'READY' AND d.active_version = TRUE;
+            JOIN documents d
+              ON c.document_id = d.id AND c.version = d.version
+            WHERE d.status = 'READY';
         """
         with self._connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -61,9 +65,11 @@ class VectorRepository:
                 if not rows:
                     return
                 mismatches = [
-                    (r["embedding_model_id"], int(r["dim"]))
+                    (r["model_id"], int(r["dimensions"]), int(r["actual_dim"]))
                     for r in rows
-                    if r["embedding_model_id"] != expected_model_id or int(r["dim"]) != expected_dim
+                    if r["model_id"] != expected_model_id
+                    or int(r["dimensions"]) != expected_dim
+                    or int(r["actual_dim"]) != expected_dim
                 ]
                 if mismatches:
                     raise RuntimeError(
@@ -78,13 +84,14 @@ class VectorRepository:
         is_admin: bool,
         allowed_classifications: List[str],
         embedding_model_id: str,
+        embedding_dim: int = settings.EMBEDDING_DIM,
         top_k: int = 5,
     ) -> List[Dict[str, Any]]:
         vector_str = "[" + ",".join(str(x) for x in query_embedding) + "]"
         sql = """
             SELECT
-                c.id AS chunk_id,
-                c.document_id AS doc_id,
+                c.document_id::text || ':v' || c.version::text || ':' || c.chunk_index::text AS chunk_id,
+                c.document_id::text AS doc_id,
                 c.version,
                 c.page,
                 c.content,
@@ -93,10 +100,10 @@ class VectorRepository:
             JOIN documents d
               ON c.document_id = d.id AND c.version = d.version
             WHERE d.status = 'READY'
-              AND d.active_version = TRUE
               AND (d.department = %s OR %s = TRUE)
               AND d.classification = ANY(%s)
-              AND c.embedding_model_id = %s
+              AND c.model_id = %s
+              AND c.dimensions = %s
             ORDER BY c.embedding <=> %s::vector ASC
             LIMIT %s;
         """
@@ -104,6 +111,15 @@ class VectorRepository:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(
                     sql,
-                    (vector_str, department, is_admin, allowed_classifications, embedding_model_id, vector_str, top_k),
+                    (
+                        vector_str,
+                        department,
+                        is_admin,
+                        allowed_classifications,
+                        embedding_model_id,
+                        embedding_dim,
+                        vector_str,
+                        top_k,
+                    ),
                 )
                 return [dict(r) for r in cur.fetchall()]
