@@ -28,3 +28,26 @@ GET /healthz 및 http://127.0.0.1:8000/docs 에서 확인한다. 테스트는 �
 - GET /jobs/{job_id}는 동일 사용자·부서·등급에서만 조회할 수 있다. 오류 본문 예시는 {"detail":"PDF_REQUIRED"}이다.
 - migrations/001.sql에 documents, jobs, chunks 관계를 정의한다. RAG는 READY 버전과 부서·등급 ACL, model_id 및 dimensions를 먼저 제한해야 한다. 모델·정규화·거리 함수는 팀 합의 전이다.
 - 로컬 합성 데이터 전용이다. 게이트웨이의 요청 크기 제한, 분류와 파일의 결합 검증, 운영 키 관리 및 DB 최소 권한, 장애 후 파일 대조, Worker와 외부 저장 연동은 배포 전 별도 작업이다. 기밀·미분류 데이터는 외부로 보내지 않는다.
+
+## 12/16 · PDF 처리
+
+설치 시 requirements.txt를 다시 적용한다. 다음 함수는 저장된 PDF bytes와 DB에서 검증한 메타데이터를 받는다.
+
+```python
+from worker.chunker import chunk_pdf
+
+chunks = chunk_pdf(data, document_id=row["id"], version=row["version"],
+                   department=row["department"], classification=row["classification"],
+                   size=800, overlap=100)
+sources = [chunk.as_source() for chunk in chunks]
+```
+
+문자 수 기준이며 0 ≤ overlap < size를 지킨다. 페이지를 넘겨 겹치지 않는다.
+빈 쪽은 건너뛰고 원본 page는 1부터, 문서 전체 chunk_index는 0부터 센다.
+RAG의 chunk_id는 문서UUID:v버전:순번이다. 권한 정보는 DB의 documents에 유지한다.
+텍스트 없이 이미지가 있는 페이지가 한 장이라도 있으면 OCR_REQUIRED로 전체 처리를 중단한다.
+이미지만 있는 표지도 이에 해당한다. 전체 공백은 EMPTY_PDF, 암호화는 ENCRYPTED_PDF,
+손상은 DAMAGED_PDF로 처리한다. 등록 API에서 먼저 거부되는 파일은 Worker에 전달되지 않는다.
+
+테스트는 D 브랜치 6a38d16 검색 SQL과 합성 4차원 벡터를 사용한다.
+실제 임베딩, 지속 실행 Worker, Gateway 외부 전송 분기는 이 모듈의 검증 범위에 포함되지 않는다.
