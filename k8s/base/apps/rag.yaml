@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rag
+  template:
+    metadata:
+      labels:
+        app: rag
+    spec:
+      containers:
+      - name: rag
+        image: REPLACE_RAG_IMAGE
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        envFrom:
+        - secretRef:
+            name: rag-runtime
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag
+  namespace: app
+  labels:
+    app: rag
+spec:
+  type: ClusterIP
+  selector:
+    app: rag
+  ports:
+  - name: http
+    port: 8000
+    targetPort: http

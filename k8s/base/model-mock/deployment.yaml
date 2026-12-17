@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
       - name: llm
-        image: REPLACE_MOCK_IMAGE
+        image: ieum/mock-llm:0.1.0
+        imagePullPolicy: Never
         resources:
           requests:
             cpu: 100m

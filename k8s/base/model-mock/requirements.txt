@@ -1,2 +1,2 @@
-fastapi==REPLACE_FASTAPI_VERSION
-uvicorn==REPLACE_UVICORN_VERSION
+fastapi==0.165.1
+uvicorn==0.57.0

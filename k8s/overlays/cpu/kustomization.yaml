@@ -3,3 +3,5 @@ kind: Kustomization
 # Day 1: storage only. Add validated model, apps and policies on their respective days.
 resources:
 - ../../base/data
+
+- ../../base/model-mock
