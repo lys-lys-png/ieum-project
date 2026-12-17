@@ -51,3 +51,28 @@ RAG의 chunk_id는 문서UUID:v버전:순번이다. 권한 정보는 DB의 docum
 
 테스트는 D 브랜치 6a38d16 검색 SQL과 합성 4차원 벡터를 사용한다.
 실제 임베딩, 지속 실행 Worker, Gateway 외부 전송 분기는 이 모듈의 검증 범위에 포함되지 않는다.
+
+## 12/17
+
+Python 3.12 환경에서 합성 PDF를 각자 재현한다. 위에서 설정한 DATABASE_URL은 반드시 별도 로컬 개발 DB를 가리켜야 한다. 모델은 저장소 바깥에 한 번 다운로드한다. 문서 처리 시에는 로컬 파일만 읽는다.
+
+```powershell
+& $py -m pip install -r requirements.txt
+$env:E5_DIR = Join-Path $env:LOCALAPPDATA "ieum-e5"
+& $py -m worker.embedding $env:E5_DIR
+$env:DEMO_DATABASE_URL = $env:DATABASE_URL
+& $py migrate.py
+& $py -m worker.demo
+$env:TEST_DATABASE_URL = $env:DATABASE_URL
+& $py -m pytest -q
+```
+
+D 검색 대상은 HR / GENERAL / 70da9a9b-9732-45dd-98b7-c98b55dd1217 / v1이다.
+“연차 휴가는 어디에서 신청하나요?”의 예상 1위는 2쪽, chunk_index 1이다.
+E5_DIR 미설정 시 실제 모델 테스트는 생략한다. D의 mock 4차원 설정을 intfloat/multilingual-e5-small, 384차원으로 바꾸고 query 접두어와 L2 정규화를 적용한다. 본문은 passage 접두어로 처리하며 양쪽 모두 콜론과 공백을 붙인다. 512토큰 초과분은 잘린다.
+
+등록된 로컬 작업 하나를 처리하려면 다음처럼 job_id와 문서 버전을 전달한다.
+```powershell
+& $py -m worker.indexer $job_id 1
+```
+임베딩 중에는 DB 행 잠금을 유지한다. 작업 자동 소비와 재시도 스케줄링은 별도 구현 대상이다.
