@@ -1,4 +1,4 @@
-from typing import List, Optional, Literal, Any
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -6,22 +6,33 @@ class VerifiedUserContext(BaseModel):
     user_id: str
     role: Literal["EMPLOYEE", "ADMIN"]
     department: str
-    allowed_classifications: List[Literal["GENERAL", "CONFIDENTIAL"]]
+    clearance: Literal["GENERAL", "CONFIDENTIAL"]
+    classification: Literal["GENERAL", "CONFIDENTIAL", "UNCLASSIFIED"] = "GENERAL"
+    route: Literal["INTERNAL", "EXTERNAL"] = "EXTERNAL"
+
+    @property
+    def allowed_classifications(self) -> List[str]:
+        # C 보안 정책: clearance=general -> GENERAL만, clearance=confidential -> GENERAL+CONFIDENTIAL (UNCLASSIFIED 항상 제외)
+        if self.clearance == "CONFIDENTIAL":
+            return ["GENERAL", "CONFIDENTIAL"]
+        return ["GENERAL"]
 
 
 class ChatRequest(BaseModel):
-    request_id: str
     question: str = Field(..., min_length=1, max_length=2000)
+    history: List[str] = Field(default_factory=list)
+    attachment: str = Field(default="", max_length=10000)
+    # 선택 호환 필드 (미전달 시 X-Request-ID 헤더 및 기본값 사용)
+    request_id: Optional[str] = None
     include_ops: bool = False
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
 
 
-class Citation(BaseModel):
+class SourceItem(BaseModel):
     doc_id: str
     version: int
     page: int
     chunk_id: str
-    similarity: float
 
 
 class AwsOpsEvidence(BaseModel):
@@ -36,10 +47,7 @@ class AwsOpsEvidence(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    request_id: str
-    route_mode: Literal["general", "confidential"]
-    status: Literal["ok", "insufficient_evidence"]
     answer: str
-    citations: List[Citation] = []
-    ops_evidence: Optional[List[AwsOpsEvidence]] = None
-    error: Optional[str] = None
+    sources: List[SourceItem] = Field(default_factory=list)
+    ops_evidence: List[AwsOpsEvidence] = Field(default_factory=list)
+    request_id: str

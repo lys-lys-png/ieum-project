@@ -8,11 +8,17 @@ load_dotenv()
 @dataclass
 class Settings:
     APP_NAME: str = os.getenv("APP_NAME", "IEUM AI")
-    ROUTE_MODE: str = os.getenv("ROUTE_MODE", "general").lower()  # general | confidential
-    AUTH_MODE: str = os.getenv("AUTH_MODE", "dev_bypass").lower()  # dev_bypass | jwt
+    # general(=external AWS) | confidential(=internal H200)
+    ROUTE_MODE: str = os.getenv("ROUTE_MODE", "general").lower()
+    # dev_bypass | jwt (C Gateway 서비스용 JWT: RS256 + JWKS/공개키)
+    AUTH_MODE: str = os.getenv("AUTH_MODE", "dev_bypass").lower()
+    INTERNAL_JWT_ALGORITHM: str = os.getenv("INTERNAL_JWT_ALGORITHM", "RS256").upper()
+    INTERNAL_JWT_JWKS_URL: str = os.getenv("INTERNAL_JWT_JWKS_URL", "")
+    INTERNAL_JWT_PUBLIC_KEY: str = os.getenv("INTERNAL_JWT_PUBLIC_KEY", "")
     INTERNAL_JWT_SECRET: str = os.getenv("INTERNAL_JWT_SECRET", "ieum-dev-secret-change-in-prod")
-    INTERNAL_JWT_ISSUER: str = os.getenv("INTERNAL_JWT_ISSUER", "ieum-gateway")
-    INTERNAL_JWT_AUDIENCE: str = os.getenv("INTERNAL_JWT_AUDIENCE", "rag")
+    INTERNAL_JWT_ISSUER: str = os.getenv("INTERNAL_JWT_ISSUER", "urn:ieum:gateway")
+    INTERNAL_JWT_AUDIENCE: str = os.getenv("INTERNAL_JWT_AUDIENCE", "D")
+    INTERNAL_JWT_JWKS_TIMEOUT_SEC: float = float(os.getenv("INTERNAL_JWT_JWKS_TIMEOUT_SEC", "5.0"))
     STARTUP_VERIFY_EMBEDDING: bool = os.getenv("STARTUP_VERIFY_EMBEDDING", "true").lower() == "true"
 
     DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://rag_user:rag_password@localhost:5432/ieum_db")
@@ -49,8 +55,16 @@ class Settings:
             if self.AWS_TOOLS_MODE == "live":
                 raise RuntimeError("SECURITY VIOLATION: Live AWS tools are forbidden in confidential route!")
         if self.AUTH_MODE == "jwt":
-            if not self.INTERNAL_JWT_SECRET or self.INTERNAL_JWT_SECRET.startswith("ieum-dev-secret"):
-                raise RuntimeError("SECURITY VIOLATION: Production JWT mode cannot use default dev secret!")
+            if self.INTERNAL_JWT_ALGORITHM == "RS256":
+                if not self.INTERNAL_JWT_JWKS_URL and not self.INTERNAL_JWT_PUBLIC_KEY:
+                    raise RuntimeError(
+                        "SECURITY VIOLATION: RS256 JWT mode requires INTERNAL_JWT_JWKS_URL or INTERNAL_JWT_PUBLIC_KEY!"
+                    )
+            elif self.INTERNAL_JWT_ALGORITHM == "HS256":
+                if not self.INTERNAL_JWT_SECRET or self.INTERNAL_JWT_SECRET.startswith("ieum-dev-secret"):
+                    raise RuntimeError("SECURITY VIOLATION: HS256 JWT mode cannot use default dev secret!")
+            else:
+                raise RuntimeError(f"Unsupported INTERNAL_JWT_ALGORITHM: {self.INTERNAL_JWT_ALGORITHM}")
 
 
 settings = Settings()

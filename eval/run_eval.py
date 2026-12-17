@@ -31,20 +31,22 @@ def main() -> int:
     with httpx.Client(timeout=20.0) as client:
         for c in cases:
             t0 = time.perf_counter()
+            clearance = "confidential" if "CONFIDENTIAL" in c["classifications"].upper() else "general"
             headers = (
                 {"Authorization": f"Bearer {TOKEN}", "X-Request-ID": c["id"]}
                 if TOKEN
                 else {
                     "X-Request-ID": c["id"],
                     "x-dev-user": "eval-runner",
-                    "x-dev-role": c["role"],
+                    "x-dev-role": c["role"].lower(),
                     "x-dev-dept": c["department"],
-                    "x-dev-classifications": c["classifications"],
+                    "x-dev-clearance": clearance,
                 }
             )
             payload = {
-                "request_id": c["id"],
                 "question": c["question"],
+                "history": [],
+                "attachment": "",
                 "include_ops": c["include_ops"],
             }
             resp = client.post(f"{BASE_URL}/chat", json=payload, headers=headers)
@@ -57,8 +59,9 @@ def main() -> int:
                 continue
 
             body = resp.json()
-            status_ok = body.get("status") == c["expected_status"]
-            doc_ids = [cit["doc_id"] for cit in body.get("citations", [])]
+            doc_ids = [src["doc_id"] for src in body.get("sources", [])]
+            expected_has_doc = c["expected_status"] == "ok"
+            status_ok = (len(doc_ids) > 0) if expected_has_doc else (len(doc_ids) == 0)
             doc_ok = (c["expected_doc_id"] is None and len(doc_ids) == 0) or (c["expected_doc_id"] in doc_ids)
             forbidden = set(c.get("forbidden_doc_ids", []))
             leak_free = forbidden.isdisjoint(doc_ids)
@@ -66,15 +69,12 @@ def main() -> int:
             ok = status_ok and doc_ok and leak_free
             passed += int(ok)
             mark = "PASS" if ok else "FAIL"
-            print(
-                f"[{mark}] {c['id']} ({elapsed_ms}ms) | {c['desc']} "
-                f"-> status={body.get('status')}, docs={doc_ids}"
-            )
+            print(f"[{mark}] {c['id']} ({elapsed_ms}ms) | {c['desc']} -> sources={doc_ids}")
             details.append({
                 "id": c["id"],
                 "category": c.get("category"),
                 "ok": ok,
-                "status": body.get("status"),
+                "status": "ok" if doc_ids else "insufficient_evidence",
                 "docs": doc_ids,
                 "leak_free": leak_free,
                 "latency_ms": elapsed_ms,

@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 from rag.config import settings
@@ -81,12 +81,20 @@ class VectorRepository:
         self,
         query_embedding: List[float],
         department: str,
-        is_admin: bool,
         allowed_classifications: List[str],
         embedding_model_id: str,
         embedding_dim: int = settings.EMBEDDING_DIM,
         top_k: int = 5,
     ) -> List[Dict[str, Any]]:
+        """C 보안 정책 ACL 선필터:
+        - 관리자 여부와 무관하게 동일 부서(UPPER(d.department)=department)만 허용 (타 부서 차단)
+        - clearance 기반 allowed_classifications만 허용 + UNCLASSIFIED 명시적 제외
+        - READY 상태, 활성 문서 버전, model_id, dimensions 선필터링 후 코사인 거리(<=>) 정렬
+        """
+        safe_classes = [c for c in allowed_classifications if c in ("GENERAL", "CONFIDENTIAL")]
+        if not safe_classes:
+            return []
+
         vector_str = "[" + ",".join(str(x) for x in query_embedding) + "]"
         sql = """
             SELECT
@@ -100,7 +108,8 @@ class VectorRepository:
             JOIN documents d
               ON c.document_id = d.id AND c.version = d.version
             WHERE d.status = 'READY'
-              AND (d.department = %s OR %s = TRUE)
+              AND UPPER(d.department) = %s
+              AND d.classification <> 'UNCLASSIFIED'
               AND d.classification = ANY(%s)
               AND c.model_id = %s
               AND c.dimensions = %s
@@ -113,9 +122,8 @@ class VectorRepository:
                     sql,
                     (
                         vector_str,
-                        department,
-                        is_admin,
-                        allowed_classifications,
+                        department.strip().upper(),
+                        safe_classes,
                         embedding_model_id,
                         embedding_dim,
                         vector_str,

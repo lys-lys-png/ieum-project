@@ -2,13 +2,13 @@ from contextlib import asynccontextmanager
 import logging
 import uuid
 from typing import List
-from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from rag.config import settings
-from rag.schemas import ChatRequest, ChatResponse, AwsOpsEvidence, VerifiedUserContext
+from rag.schemas import AwsOpsEvidence, ChatRequest, ChatResponse, VerifiedUserContext
 from rag.auth import verify_internal_token
 from rag.service import RagService
 from rag.retrieval.repository import VectorRepository
@@ -20,6 +20,13 @@ logger = logging.getLogger("ieum.api")
 repo = VectorRepository()
 aws_dispatcher = AwsOpsDispatcher()
 rag_service: RagService = None
+
+DEFAULT_ERROR_CODES = {
+    401: "INVALID_TOKEN",
+    403: "FORBIDDEN",
+    422: "INVALID_REQUEST",
+    503: "SERVICE_UNAVAILABLE",
+}
 
 
 @asynccontextmanager
@@ -40,7 +47,7 @@ app = FastAPI(title="IEUM AI - RAG Backend (Role D)", lifespan=lifespan)
 
 @app.middleware("http")
 async def request_id_middleware(request: Request, call_next):
-    request_id = request.headers.get("x-request-id") or f"req-{uuid.uuid4().hex[:12]}"
+    request_id = request.headers.get("x-request-id") or f"REQ-{uuid.uuid4().hex[:12]}"
     request.state.request_id = request_id
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
@@ -50,13 +57,20 @@ async def request_id_middleware(request: Request, call_next):
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
     request_id = getattr(request.state, "request_id", "unknown")
+    code = DEFAULT_ERROR_CODES.get(exc.status_code, f"HTTP_{exc.status_code}")
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "error_code": f"HTTP_{exc.status_code}",
-            "message": str(exc.detail),
-            "request_id": request_id,
-        },
+        content={"error": {"code": code}, "request_id": request_id},
+        headers={"X-Request-ID": request_id},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    request_id = getattr(request.state, "request_id", "unknown")
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"code": "INVALID_REQUEST"}, "request_id": request_id},
         headers={"X-Request-ID": request_id},
     )
 
@@ -67,29 +81,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled error request_id=%s", request_id)
     return JSONResponse(
         status_code=500,
-        content={
-            "error_code": "INTERNAL_SERVER_ERROR",
-            "message": "Internal server error",
-            "request_id": request_id,
-        },
+        content={"error": {"code": "INTERNAL_SERVER_ERROR"}, "request_id": request_id},
         headers={"X-Request-ID": request_id},
     )
 
-
-
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    request_id = getattr(request.state, "request_id", "unknown")
-    return JSONResponse(
-        status_code=422,
-        content={
-            "error_code": "HTTP_422",
-            "message": "Request validation error",
-            "request_id": request_id,
-        },
-        headers={"X-Request-ID": request_id},
-    )
 
 @app.get("/healthz")
 def healthz():
@@ -99,7 +94,7 @@ def healthz():
 @app.get("/readyz")
 def readyz():
     if not repo.check_connection():
-        raise HTTPException(status_code=503, detail="Database not ready")
+        raise HTTPException(status_code=503, detail="SERVICE_UNAVAILABLE")
     return {"status": "ready"}
 
 
@@ -109,13 +104,18 @@ def metrics():
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(req: ChatRequest, user: VerifiedUserContext = Depends(verify_internal_token)):
+def chat(
+    req: ChatRequest,
+    request: Request,
+    user: VerifiedUserContext = Depends(verify_internal_token),
+):
     service = rag_service or RagService(repo=repo, aws_ops=aws_dispatcher)
-    return service.answer_question(req, user)
+    req_id = getattr(request.state, "request_id", "unknown")
+    return service.answer_question(req, user, request_id=req_id)
 
 
 @app.get("/ops/summary", response_model=List[AwsOpsEvidence])
 def ops_summary(user: VerifiedUserContext = Depends(verify_internal_token)):
     if user.role != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin role required")
+        raise HTTPException(status_code=403, detail="FORBIDDEN")
     return aws_dispatcher.get_summary()
