@@ -3,6 +3,7 @@ import logging
 import uuid
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -74,6 +75,21 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         headers={"X-Request-ID": request_id},
     )
 
+
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    request_id = getattr(request.state, "request_id", "unknown")
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error_code": "HTTP_422",
+            "message": "Request validation error",
+            "request_id": request_id,
+        },
+        headers={"X-Request-ID": request_id},
+    )
 
 @app.get("/healthz")
 def healthz():

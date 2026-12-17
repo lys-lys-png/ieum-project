@@ -100,3 +100,31 @@ def test_ops_summary_returns_403_for_employee_and_chat_returns_503_fail_closed(m
     assert res_503.status_code == 503
     assert res_503.json()["error_code"] == "HTTP_503"
     assert "Fail-Closed" in res_503.json()["message"]
+
+
+def test_employee_cannot_get_ops_evidence_via_chat():
+    res = client.post(
+        "/chat",
+        headers={
+            "X-Request-ID": "trace-emp-ops",
+            "x-dev-user": "u-emp",
+            "x-dev-role": "EMPLOYEE",
+            "x-dev-dept": "HR",
+            "x-dev-classifications": "GENERAL",
+        },
+        json={"request_id": "trace-emp-ops", "question": "연차 휴가는 며칠인가요?", "include_ops": True},
+    )
+    assert res.status_code == 200
+    assert res.json()["ops_evidence"] is None
+
+
+def test_validation_error_returns_unified_error_json():
+    res = client.post(
+        "/chat",
+        headers={"X-Request-ID": "trace-422"},
+        json={"request_id": "trace-422", "question": ""},
+    )
+    assert res.status_code == 422
+    body = res.json()
+    assert body["error_code"] == "HTTP_422"
+    assert body["request_id"] == "trace-422"

@@ -42,7 +42,17 @@ class RagService:
 
         # 일반 경로는 항상 GENERAL만 허용 (CONFIDENTIAL 및 UNCLASSIFIED 외부 유출 차단)
         allowed_classes = ["GENERAL"] if settings.ROUTE_MODE == "general" else list(user.allowed_classifications)
-        query_vec = self.embedder.embed_query(req.question)
+        try:
+            query_vec = self.embedder.embed_query(req.question)
+        except Exception as e:
+            elapsed = time.perf_counter() - t0
+            RAG_LATENCY.labels(route_mode=settings.ROUTE_MODE, stage="total").observe(elapsed)
+            RAG_REQUESTS.labels(route_mode=settings.ROUTE_MODE, status="error").inc()
+            self._log_event(req.request_id, "error", 0, elapsed)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Embedding failed on {settings.ROUTE_MODE} (Fail-Closed). Error: {e}",
+            )
 
         top_k = req.top_k or settings.TOP_K
         rows = self.repo.search_chunks(
@@ -59,7 +69,7 @@ class RagService:
         RAG_RETRIEVED_CHUNKS.labels(route_mode=settings.ROUTE_MODE).observe(len(valid_rows))
 
         ops_evidence = None
-        if req.include_ops and settings.ROUTE_MODE == "general":
+        if req.include_ops and settings.ROUTE_MODE == "general" and user.role == "ADMIN":
             ops_evidence = self.aws_ops.get_summary()
 
         # 근거 부족 시 LLM 호출 없이 즉시 반환 (환각 차단 & 비용 절감)
