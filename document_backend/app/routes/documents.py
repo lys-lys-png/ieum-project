@@ -39,8 +39,22 @@ def status(job_id: UUID, c=Depends(admin)):
     with psycopg.connect(os.environ["DATABASE_URL"]) as db:
         row = db.execute("""
             SELECT j.document_id,j.status FROM jobs j JOIN documents d ON d.id=j.document_id
-            WHERE j.id=%s AND j.requester=%s AND d.department=%s AND d.classification=%s
+            WHERE j.id=%s AND j.requester=%s AND d.owner_id=j.requester
+              AND d.department=%s AND d.classification=%s AND d.status <> 'DELETED'
         """, (job_id, c["sub"], c["department"], c["classification"])).fetchone()
     if not row:
         raise HTTPException(404, "JOB_NOT_FOUND")
     return dict(document_id=row[0], job_id=job_id, status=row[1])
+
+
+@router.get("/documents/{document_id}")
+def document_status(document_id: UUID, c=Depends(admin)):
+    with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+        row = db.execute("""
+            SELECT id, version, status FROM documents
+            WHERE id=%s AND owner_id=%s AND department=%s AND classification=%s
+              AND status <> 'DELETED'
+        """, (document_id, c["sub"], c["department"], c["classification"])).fetchone()
+    if not row:
+        raise HTTPException(404, "DOCUMENT_NOT_FOUND")
+    return dict(document_id=row[0], version=row[1], status=row[2])
