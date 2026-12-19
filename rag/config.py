@@ -8,9 +8,7 @@ load_dotenv()
 @dataclass
 class Settings:
     APP_NAME: str = os.getenv("APP_NAME", "IEUM AI")
-    # general(=external AWS) | confidential(=internal H200)
     ROUTE_MODE: str = os.getenv("ROUTE_MODE", "general").lower()
-    # dev_bypass | jwt (C Gateway 서비스용 JWT: RS256 + JWKS/공개키)
     AUTH_MODE: str = os.getenv("AUTH_MODE", "dev_bypass").lower()
     INTERNAL_JWT_ALGORITHM: str = os.getenv("INTERNAL_JWT_ALGORITHM", "RS256").upper()
     INTERNAL_JWT_JWKS_URL: str = os.getenv("INTERNAL_JWT_JWKS_URL", "")
@@ -25,12 +23,17 @@ class Settings:
     DB_POOL_MIN: int = int(os.getenv("DB_POOL_MIN", "1"))
     DB_POOL_MAX: int = int(os.getenv("DB_POOL_MAX", "10"))
 
-    EMBEDDING_MODE: str = os.getenv("EMBEDDING_MODE", "mock").lower()  # mock | bedrock | openai_compatible
+    EMBEDDING_MODE: str = os.getenv("EMBEDDING_MODE", "mock").lower()
     EMBEDDING_MODEL_ID: str = os.getenv("EMBEDDING_MODEL_ID", "mock-embed-v1")
+    EMBEDDING_MODEL_REVISION: str = os.getenv(
+        "EMBEDDING_MODEL_REVISION", "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+    )
     EMBEDDING_DIM: int = int(os.getenv("EMBEDDING_DIM", "4"))
     EMBEDDING_BASE_URL: str = os.getenv("EMBEDDING_BASE_URL", "http://embedding.app.svc.cluster.local:8000/v1")
+    EMBEDDING_QUERY_PREFIX: str = os.getenv("EMBEDDING_QUERY_PREFIX", "auto")
+    EMBEDDING_DISTANCE_METRIC: str = os.getenv("EMBEDDING_DISTANCE_METRIC", "cosine").lower()
 
-    LLM_MODE: str = os.getenv("LLM_MODE", "mock").lower()  # mock | bedrock | vllm
+    LLM_MODE: str = os.getenv("LLM_MODE", "mock").lower()
     BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
     VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://llm.app.svc.cluster.local:8000/v1")
     VLLM_MODEL_ID: str = os.getenv("VLLM_MODEL_ID", "safedesk-local")
@@ -39,14 +42,24 @@ class Settings:
     LLM_TIMEOUT_SEC: float = float(os.getenv("LLM_TIMEOUT_SEC", "15.0"))
     MAX_PROMPT_CHARS: int = int(os.getenv("MAX_PROMPT_CHARS", "3200"))
 
-    AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()  # mock | live | disabled
+    AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()
     AWS_ALLOWED_REGION: str = os.getenv("AWS_ALLOWED_REGION", "ap-northeast-2")
     MIN_SIMILARITY_SCORE: float = float(os.getenv("MIN_SIMILARITY_SCORE", "0.45"))
     TOP_K: int = int(os.getenv("TOP_K", "5"))
 
+    def resolved_query_prefix(self) -> str:
+        raw = self.EMBEDDING_QUERY_PREFIX
+        if raw.lower() == "auto":
+            return "query: " if "e5" in self.EMBEDDING_MODEL_ID.lower() else ""
+        if raw.lower() == "none":
+            return ""
+        return raw
+
     def validate_security(self) -> None:
         if self.ROUTE_MODE not in ("general", "confidential"):
             raise RuntimeError(f"Invalid ROUTE_MODE: {self.ROUTE_MODE}")
+        if self.EMBEDDING_DISTANCE_METRIC != "cosine":
+            raise RuntimeError(f"Unsupported EMBEDDING_DISTANCE_METRIC: {self.EMBEDDING_DISTANCE_METRIC}")
         if self.ROUTE_MODE == "confidential":
             if self.LLM_MODE == "bedrock":
                 raise RuntimeError("SECURITY VIOLATION: Bedrock LLM is forbidden in confidential route!")

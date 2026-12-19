@@ -57,3 +57,12 @@ python scripts/generate_final_report.py
 - [x] E(`role/e-aws-sre`) `001.sql` 및 `test_rag_contract` 검색 SQL 규격 일치 확인
 - [x] B(`role/b-onprem-gpu`) K8s `rag.yaml` · `VLLM_API_KEY` · `stream=False` 규격 반영
 - [ ] A(`role/a-cloud-dr`) · C(`role/c-app-security`) 브랜치 푸시 후 실연동 대조
+## B 환경 임시 빌드 (ECR 구축 전, 커밋 기준 재현 빌드)
+```bash
+sha=$(git rev-parse HEAD)
+image=ieum-rag:$sha
+docker build --label org.opencontainers.image.revision=$sha -t "$image" .
+docker image inspect "$image" --format '{{.Id}}'
+```
+- B K8s(`k8s/base/apps/rag.yaml`): 포트 `8000`, `startupProbe: /healthz`, `readinessProbe: /readyz`, Secret `rag-runtime`
+- E 실데이터 E5 규격: `intfloat/multilingual-e5-small` (revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, 384차원, L2 정규화, `query: ` 접두어, `cosine` `<=>`)
