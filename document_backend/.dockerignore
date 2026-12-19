@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!requirements.txt
+!migrate.py
+!migrations/
+!migrations/*.sql
+!app/
+!app/**/
+!app/**/*.py
+!worker/
+!worker/*.py
+!adapters/
+!adapters/**/
+!adapters/**/*.py
+**/__pycache__/
+**/*.pdf
+**/.env*

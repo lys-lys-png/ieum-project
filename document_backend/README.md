@@ -76,3 +76,46 @@ E5_DIR 미설정 시 실제 모델 테스트는 생략한다. D의 mock 4차원 
 & $py -m worker.indexer $job_id 1
 ```
 임베딩 중에는 DB 행 잠금을 유지한다. 작업 자동 소비와 재시도 스케줄링은 별도 구현 대상이다.
+
+## 1주차 로컬 통합 및 B 환경 빌드
+
+12/18 계획분을 12/19에 로컬 검증했다. D 브랜치 28d6f0c의 검색 저장소와 Mock 응답을 사용했다.
+현재는 API가 작업을 PENDING으로 등록하고 운영자가 Worker를 한 건씩 실행한다.
+S3, SQS, MinIO 및 상시 소비 루프는 아직 연결하지 않았다.
+
+### B 환경에서 임시 빌드
+
+role/e-aws-sre의 지정된 커밋을 체크아웃한 깨끗한 저장소 루트에서 실행한다.
+
+```sh
+sha=$(git rev-parse HEAD)
+image=ieum-document:$sha
+docker build --label org.opencontainers.image.revision=$sha -t "$image" ./document_backend
+docker image inspect "$image" --format '{{.Id}}'
+docker run --rm --env-file "$IEUM_ENV" "$image" python migrate.py
+docker run --rm -p 127.0.0.1:8000:8000 --env-file "$IEUM_ENV" -v ieum-pdf:/data/pdf "$image"
+```
+
+IEUM_ENV는 저장소 밖 파일의 경로다. DATABASE_URL은 컨테이너에서 접근 가능한 개발 DB를 사용한다.
+GATEWAY_SECRET, DEPARTMENTS도 필요하다. 운영에서는 DB 마이그레이션 계정을 분리한다.
+K8s에서는 document-api-runtime Secret과 document-api의 8000 포트를 사용한다.
+GET /healthz는 프로세스 상태만 확인한다. 준비된 E5 모델 두 파일을 Worker에만 읽기 전용으로 마운트한다.
+API와 Worker에는 동일 원본 볼륨이 필요하다. API는 쓰기, Worker는 읽기만 필요하며 UID 10001을 사용한다.
+로컬 이미지가 K8s 노드 런타임에도 보이는지 확인하고 커밋, 이미지 태그, 이미지 ID를 함께 기록한다.
+
+### 한 건 실행 및 검증
+
+별도 셸에 같은 image, IEUM_ENV 값과 E5_DIR 절대 경로를 설정한다.
+POST /documents 응답의 job_id와 GET /documents/{document_id} 응답의 version을 사용한다.
+
+```sh
+docker run --rm --env-file "$IEUM_ENV" -v ieum-pdf:/data/pdf:ro -v "$E5_DIR:/models/e5:ro" "$image" python -m worker.process_document "$JOB_ID" --version "$VERSION"
+```
+
+GET /documents/{document_id}는 document_id, version, status를 반환한다.
+GET /jobs/{job_id}는 document_id, job_id, status를 반환한다.
+등록 관리자 본인, 부서 및 등급이 일치해야 하며 삭제되거나 범위 밖인 자료는 404로 처리한다.
+성공 시 READY / SUCCEEDED, 처리 오류 시 FAILED / FAILED를 확인한다.
+D 통합 테스트는 별도 체크아웃한 D 저장소를 PYTHONPATH에 추가하고 D 의존성 및 로컬 E5를 준비한 다음
+IEUM_RAG_TEST=1로 pytest를 실행한다. 모델이나 D가 없는 환경에서는 해당 테스트가 생략된다.
+Docker 빌드와 K8s 실행은 B 환경에서 검증이 필요하다.
