@@ -5,3 +5,4 @@ resources:
 - ../../base/data
 
 - ../../base/model-mock
+- ../../base/embedding

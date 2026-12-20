@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
       - name: embedding
-        image: REPLACE_EMBEDDING_IMAGE
+        image: ieum/embedding:0.1.0
+        imagePullPolicy: Never
         resources:
           requests:
             cpu: 100m
@@ -25,7 +26,7 @@ spec:
             memory: 2Gi
         env:
         - name: EMBEDDING_MODEL_ID
-          value: REPLACE_EMBEDDING_MODEL_ID
+          value: intfloat/multilingual-e5-small
         - name: NORMALIZE_EMBEDDINGS
           value: 'true'
         ports:

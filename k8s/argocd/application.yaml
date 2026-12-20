@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: safedesk-internal
+  namespace: argocd
+spec:
+  sourceRepos: [https://github.com/lys-lys-png/ieum-project.git]
+  destinations:
+    - {server: 'https://kubernetes.default.svc', namespace: app}
+    - {server: 'https://kubernetes.default.svc', namespace: data}
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: safedesk-internal
+  namespace: argocd
+spec:
+  project: safedesk-internal
+  source:
+    repoURL: https://github.com/lys-lys-png/ieum-project.git
+    targetRevision: role/b-onprem-gpu
+    path: k8s/overlays/cpu
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
