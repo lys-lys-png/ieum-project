@@ -44,7 +44,7 @@ class Settings:
 
     AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()
     AWS_ALLOWED_REGION: str = os.getenv("AWS_ALLOWED_REGION", "ap-northeast-2")
-    MIN_SIMILARITY_SCORE: float = float(os.getenv("MIN_SIMILARITY_SCORE", "0.45"))
+    MIN_SIMILARITY_SCORE: float = float(os.getenv("MIN_SIMILARITY_SCORE", "0.86"))
     TOP_K: int = int(os.getenv("TOP_K", "5"))
 
     def resolved_query_prefix(self) -> str:
