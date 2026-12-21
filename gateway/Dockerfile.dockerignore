@@ -1,0 +1,12 @@
+**
+!gateway/requirements.txt
+!gateway/__init__.py
+!gateway/auth.py
+!gateway/config.py
+!gateway/dlp.py
+!gateway/document_routes.py
+!gateway/main.py
+!gateway/policy.py
+!gateway/router.py
+!gateway/schemas.py
+!gateway/service_auth.py
