@@ -18,7 +18,7 @@ $env:TEST_DATABASE_URL = $env:DATABASE_URL
 & $py -m uvicorn app.main:app --host 127.0.0.1
 ```
 
-GET /healthz 및 http://127.0.0.1:8000/docs 에서 확인한다. 테스트는 로컬 개발 DB에서만 실행한다. 각 테스트는 임시 스키마를 생성하고 제거한다. 마이그레이션 계정에는 vector 확장 생성 권한이 필요하다.
+GET /health 및 http://127.0.0.1:8000/docs 에서 확인한다. 테스트는 로컬 개발 DB에서만 실행한다. 각 테스트는 임시 스키마를 생성하고 제거한다. 마이그레이션 계정에는 vector 확장 생성 권한이 필요하다.
 
 ## 게이트웨이 연동 초안
 
@@ -99,7 +99,7 @@ docker run --rm -p 127.0.0.1:8000:8000 --env-file "$IEUM_ENV" -v ieum-pdf:/data/
 IEUM_ENV는 저장소 밖 파일의 경로다. DATABASE_URL은 컨테이너에서 접근 가능한 개발 DB를 사용한다.
 GATEWAY_SECRET, DEPARTMENTS도 필요하다. 운영에서는 DB 마이그레이션 계정을 분리한다.
 K8s에서는 document-api-runtime Secret과 document-api의 8000 포트를 사용한다.
-GET /healthz는 프로세스 상태만 확인한다. 준비된 E5 모델 두 파일을 Worker에만 읽기 전용으로 마운트한다.
+GET /health는 프로세스 상태만 확인한다. 준비된 E5 모델 두 파일을 Worker에만 읽기 전용으로 마운트한다.
 API와 Worker에는 동일 원본 볼륨이 필요하다. API는 쓰기, Worker는 읽기만 필요하며 UID 10001을 사용한다.
 로컬 이미지가 K8s 노드 런타임에도 보이는지 확인하고 커밋, 이미지 태그, 이미지 ID를 함께 기록한다.
 
