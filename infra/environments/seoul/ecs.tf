@@ -1,0 +1,177 @@
+resource "aws_ecs_cluster" "main" {
+  name = "${var.project_name}-${var.environment}-ecs-cluster"
+}
+
+resource "aws_cloudwatch_log_group" "ecs" {
+  for_each = toset(["rag-api", "document-api", "document-worker" ])
+
+  name = "/ecs/${var.project_name}-${var.environment}/${each.key}"
+  retention_in_days = 7
+}
+
+resource "aws_ecs_task_definition" "rag" {
+  family                   = "${var.project_name}-${var.environment}-rag"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "512"
+  memory                   = "1024"
+
+  execution_role_arn       = aws_iam_role.ecs_execution.arn
+  task_role_arn            = aws_iam_role.rag_task.arn
+
+  container_definitions = jsonencode([
+    {
+      name      = "rag-api"
+      image     = var.rag_image_uri
+      essential = true
+
+      portMappings = [
+        {
+          containerPort = 8000
+          protocol      = "tcp"
+        }
+      ]
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.ecs["rag-api"].name
+          "awslogs-region"        = var.region 
+          "awslogs-stream-prefix" = "ecs"
+        }
+      }
+    }
+  ])
+
+}
+
+resource "aws_ecs_service" "rag" {
+  name            = "${var.project_name}-${var.environment}-rag-service"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.rag.arn
+  desired_count   = 2
+
+  launch_type = "FARGATE"
+
+  network_configuration {
+    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups = [aws_security_group.rag.id]
+    assign_public_ip = false
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.rag.arn
+    container_name   = "rag-api"
+    container_port   = 8000
+  }
+
+  depends_on = [aws_lb_listener_rule.rag]
+}
+
+resource "aws_ecs_task_definition" "document_api" {
+  family                   = "${var.project_name}-${var.environment}-document-api"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "512"
+  memory                   = "1024"
+
+  execution_role_arn       = aws_iam_role.ecs_execution.arn
+  task_role_arn            = aws_iam_role.document_task.arn
+
+  container_definitions = jsonencode([
+    {
+      name      = "document-api"
+      image     = var.document_image_uri
+      essential = true
+
+      portMappings = [
+        {
+          containerPort = 8000
+          protocol      = "tcp"
+        }
+      ]
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.ecs["document-api"].name
+          "awslogs-region"        = var.region 
+          "awslogs-stream-prefix" = "ecs"
+        }
+      }
+    }
+  ])
+}
+
+resource "aws_ecs_service" "document_api" {
+  name            = "${var.project_name}-${var.environment}-document-api-service"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.document_api.arn
+  desired_count   = 1
+
+  launch_type = "FARGATE"
+
+  network_configuration {
+    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups = [aws_security_group.document_api.id]
+    assign_public_ip = false
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.document.arn
+    container_name   = "document-api"
+    container_port   = 8000
+  }
+
+  depends_on = [
+    aws_lb_listener_rule.document,
+    aws_lb_listener_rule.jobs,
+    ]
+}
+
+resource "aws_ecs_task_definition" "document_worker" {
+  family                   = "${var.project_name}-${var.environment}-document-worker"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "512"
+  memory                   = "1024"
+
+  execution_role_arn       = aws_iam_role.ecs_execution.arn
+  task_role_arn            = aws_iam_role.worker_task.arn
+
+  container_definitions = jsonencode([
+    {
+      name      = "document-worker"
+      image     = var.worker_image_uri
+      essential = true
+
+
+      logConfiguration = {
+        logDriver = "awslogs"
+
+        
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.ecs["document-worker"].name
+          "awslogs-region"        = var.aws_region 
+          "awslogs-stream-prefix" = "ecs"
+        }
+      }
+    }
+  ])
+}
+
+resource "aws_ecs_service" "document_worker" {
+  name            = "${var.project_name}-${var.environment}-document-worker-service"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.document_worker.arn
+  desired_count   = 1
+
+  launch_type = "FARGATE"
+
+  network_configuration {
+    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups = [aws_security_group.worker.id]
+    assign_public_ip = false
+  }
+}
