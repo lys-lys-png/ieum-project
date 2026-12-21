@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Credentials
+secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+
+# Development
+.vscode/
+.idea/
+*.log
+
+# Archives
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
