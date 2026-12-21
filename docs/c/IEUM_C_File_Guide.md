@@ -1,3 +1,5 @@
+> 이전 버전 기록입니다. 현재 배포 방법과 API는 [계약 문서](../contract.md)를 따르세요.
+
 # IEUM | C 담당 파일 배치와 실행 안내
 
 김기현 · Application & Security · 2026-12-20  

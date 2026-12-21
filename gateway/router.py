@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from .dlp import mask
-from .schemas import Answer, Progress, Registration
+from .schemas import Answer, Document, Registration
 
 
 class Downstream:
@@ -18,11 +18,11 @@ class Downstream:
             raise HTTPException(503, service + "_ROUTE_UNAVAILABLE")
         return url
 
-    def send(self, user, route, grade, service, method, path, model, **options):
+    def send(self, user, route, grade, service, method, path, model, headers=None, **options):
         if route == "external" and grade != "general":
             raise HTTPException(403, "ROUTE_DENIED")
         url = self.address(service, route)
-        aud = "D" if service == "D" else self.cfg.e_aud
+        aud = "D" if service == "D" else "document-api"
         token = self.services.issue(user, route, grade, aud)
         try:
             with httpx.Client(
@@ -33,7 +33,7 @@ class Downstream:
                 reply = client.request(
                     method,
                     url + path,
-                    headers={"Authorization": "Bearer " + token},
+                    headers={**(headers or {}), "Authorization": "Bearer " + token},
                     **options,
                 )
         except httpx.HTTPError:
@@ -45,7 +45,14 @@ class Downstream:
         code = reply.status_code
         if code == 401:
             raise HTTPException(502, service + "_SERVICE_AUTH_FAILED")
-        if code in (403, 404, 422, 503):
+        if code in (403, 404, 409, 413, 415, 422, 500, 503):
+            detail = data.get("detail") if isinstance(data, dict) else None
+            if service == "E" and isinstance(detail, str) and detail in {
+                "FORBIDDEN", "JOB_NOT_FOUND", "DOCUMENT_NOT_FOUND", "KEY_CONFLICT",
+                "PDF_TOO_LARGE", "PDF_REQUIRED", "INVALID_PDF", "INVALID_REQUEST",
+                "AUTH_NOT_CONFIGURED", "STORAGE_UNAVAILABLE",
+            }:
+                raise HTTPException(code, detail)
             raise HTTPException(
                 code,
                 service
@@ -53,48 +60,46 @@ class Downstream:
                 + {
                     403: "DENIED",
                     404: "NOT_FOUND",
-                    422: "INVALID_REQUEST",
+                    409: "KEY_CONFLICT", 413: "PDF_TOO_LARGE", 415: "PDF_REQUIRED",
+                    422: "INVALID_REQUEST", 500: "INTERNAL_SERVER_ERROR",
                     503: "UNAVAILABLE",
                 }[code],
             )
-        if code != (202 if model is Registration else 200):
+        if code != (202 if method == "POST" and service == "E" else 200):
             raise HTTPException(502, service + "_UNEXPECTED_STATUS")
         try:
             return model.model_validate(data)
         except ValidationError:
             raise HTTPException(502, service + "_INVALID_RESPONSE") from None
 
-    def chat(self, user, route, grade, q):
+    def chat(self, user, route, grade, q, rid):
+        if grade == "unclassified" or (
+            grade == "confidential" and user.clearance != "confidential"
+        ):
+            raise HTTPException(403, "CLASSIFICATION_DENIED")
+        if q.include_ops and (user.role != "admin" or route != "external"):
+            raise HTTPException(403, "OPS_NOT_ALLOWED")
         body = {
             "question": mask(q.question),
             "history": [mask(t) for t in q.history],
             "attachment": mask(q.attachment),
+            "top_k": q.top_k, "include_ops": q.include_ops,
         }
-        ans = self.send(user, route, grade, "D", "POST", "/chat", Answer, json=body)
-        # D가 거부해야 하는 요청에 잘못 200을 반환해도 사용자에게 전달하지 않는다.
-        if (
-            grade == "unclassified"
-            or grade == "confidential"
-            and user.clearance != "confidential"
-        ):
-            raise HTTPException(403, "RESPONSE_DENIED")
-        if ans.ops_evidence:
+        ans = self.send(user, route, grade, "D", "POST", "/chat", Answer,
+                        headers={"X-Request-ID": rid}, json=body)
+        if ans.ops_evidence and not q.include_ops:
             raise HTTPException(403, "OPS_NOT_ALLOWED")
         ans.answer = mask(ans.answer)
+        ans.request_id = rid
         return ans
 
-    def register(self, user, route, grade, content):
+    def register(self, user, route, grade, content, key):
         return self.send(
-            user,
-            route,
-            grade,
-            "E",
-            "POST",
-            "/documents",
-            Registration,
-            data={"department": user.department, "classification": grade},
+            user, route, grade, "E", "POST", "/documents", Registration,
+            headers={"Idempotency-Key": key} if key else {},
             files={"file": ("document.pdf", content, "application/pdf")},
         )
 
-    def status(self, user, route, grade, job):
-        return self.send(user, route, grade, "E", "GET", "/jobs/" + job, Progress)
+    def lookup(self, user, route, grade, kind, uid):
+        model = Registration if kind == "jobs" else Document
+        return self.send(user, route, grade, "E", "GET", f"/{kind}/{uid}", model)

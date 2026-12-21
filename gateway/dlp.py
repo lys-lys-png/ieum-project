@@ -29,17 +29,22 @@ def sensitive(text):
     return any("기밀" in s or PATTERN.search(s) for s in (text, normalized(text)))
 
 
+PDF_LIMIT = 10 * 1024 * 1024
+
+
 def inspect_pdf(data):
-    # 테스트용 소형 PDF만 로컬에서 검사한다. 파싱·색인 파이프라인은 E 소관이다.
-    if not data.startswith(b"%PDF-") or len(data) > 2_000_000:
-        raise HTTPException(400, "INVALID_PDF")
+    if len(data) > PDF_LIMIT:
+        raise HTTPException(413, "PDF_TOO_LARGE")
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(415, "PDF_REQUIRED")
     try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
-            if doc.needs_pass or not 1 <= len(doc) <= 10:
+            if doc.needs_pass or not len(doc):
                 raise ValueError
-            pages = [p.get_text().strip() for p in doc]
-            if not all(pages):
-                raise ValueError
-            return "\n".join(pages)
-    except Exception:  # noqa: BLE001  PDF 검사 중 어떤 파서 오류가 나도 전송을 차단한다.
-        raise HTTPException(400, "PDF_INSPECTION_FAILED") from None
+            for page in doc:
+                text = page.get_text().strip()
+                if not text or sensitive(text):
+                    return True
+            return False
+    except Exception:
+        raise HTTPException(422, "INVALID_PDF") from None

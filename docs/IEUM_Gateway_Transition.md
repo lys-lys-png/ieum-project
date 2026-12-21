@@ -1,3 +1,5 @@
+> 이전 버전 기록입니다. 현재 배포 방법과 API는 [계약 문서](contract.md)를 따르세요.
+
 # IEUM | Security Gateway 배포 전환 수정안
 
 김기현 · C / Application & Security · 2026-12-20 · 검토용 제안

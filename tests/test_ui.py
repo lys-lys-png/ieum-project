@@ -1,16 +1,16 @@
-# 사전에 8000번 포트에 Mock Gateway를 실행한다. 브라우저 없이 화면 요소를 검사한다.
-from streamlit.testing.v1 import AppTest
+"""UI maps user session failures separately from downstream failures."""
+import httpx
+import pytest
+from ui import api_client
 
-def test_employee():
-    app = AppTest.from_file("../ui/app.py",default_timeout=10).run()
-    app.button[0].click().run()
-    assert not app.exception and len(app.chat_input)==1
-    app.chat_input[0].set_value("서버 점검 순서는?").run()
-    assert not app.exception and len(app.chat_message)==2
 
-def test_admin():
-    app = AppTest.from_file("../ui/app.py",default_timeout=10).run()
-    app.selectbox[0].select("ADM-001").run()
-    app.button[0].click().run()
-    app.switch_page("pages/admin_documents.py").run()
-    assert not app.exception and app.title[0].value == "문서 관리"
+@pytest.mark.parametrize("status", [409, 413, 415, 422, 502, 503])
+def test_error_message(monkeypatch, status):
+    errors = []
+    monkeypatch.setenv("GATEWAY_URL", "https://gateway.invalid")
+    monkeypatch.setattr(api_client.st, "error", errors.append)
+    monkeypatch.setattr(api_client.st, "stop", lambda: None)
+    monkeypatch.setattr(httpx, "request", lambda *a, **kw:
+        httpx.Response(status, json={}, headers={"X-Request-ID": "trace123"}))
+    api_client.call("GET", "/health")
+    assert "trace123" in errors[0] and "요청 처리 실패" not in errors[0]

@@ -1,42 +1,21 @@
-# C ↔ D/E 공유용 초안 · 팀 합의 전
+# C Gateway 연동 기준 · 2026-12-21
 
-## 1. 역할과 부서
+## 배포 준비
 
-C는 인증·기능 권한·분류·경로를 결정한다. D는 RAG 검색 전에 부서·등급·READY·활성 버전·모델 ID를 제한한다. E는 API에서 소속·관리 권한·등급을 재검사하고 처리 상태를 관리한다. 문서 원본·JWT·질문을 외부 로그에 기록하지 않는다.
+- Cognito access token의 그룹은 employee/admin 중 하나, dept_it/dept_hr/dept_finance 중 하나, clearance_general/clearance_confidential 중 하나여야 합니다. E의 DEPARTMENTS와 IT, HR, Finance 표기를 대조합니다.
+- D용 SERVICE_KEY_FILE은 RSA 개인 키이고 SERVICE_KID는 공개 JWKS의 키 ID입니다. D에서 AUTH_MODE=jwt와 검증 키를 확인합니다. RS256, iss=urn:ieum:gateway, aud=D를 쓰며 role, clearance, classification, route는 대문자입니다.
+- E_JWT_SECRET_FILE에 E와 같은 HS256 전용 비밀값을 주입합니다. 양끝 공백을 제외한 32바이트 이상이며 D 키와 분리합니다. iss=ieum-gateway, aud=document-api, role=admin, sub, department, classification, iat, exp를 전송합니다.
+- DOCUMENT_STATE_DB는 SQLite 파일의 절대 경로입니다. 컨테이너에서는 /var/lib/ieum을 UID 10001 전용 쓰기 가능 영속 볼륨으로 연결합니다. PDF와 토큰은 보관하지 않습니다. 등록자, 부서, 등급, UUID, 경로 매핑이 사라지면 기존 문서를 조회할 수 없습니다. 단일 인스턴스 기준이며 복제 배포 전 공유 저장소로 이전해야 합니다. 이전 암호화 작업 별칭은 호환되지 않습니다.
+- 기존 JOB_HANDLE_KEY_FILE 및 E_JWT_AUDIENCE는 사용하지 않습니다. INTERNAL 및 AWS의 RAG, DOCUMENT 기본 URL은 서비스별로 실제 주소를 주입합니다. 장애 시 외부 경로로 재시도하지 않습니다.
+- APPROVED_QUESTIONS_FILE 및 APPROVED_PDFS_FILE은 공백으로 구분한 소문자 SHA-256 목록입니다. 입력 전체가 승인된 경우에만 일반 외부 전송을 허용합니다. 목록이 비어 있으면 일반 외부 전송은 차단됩니다. 민감한 질문은 기밀 인가 후 내부에서만 처리하고 미분류 질문은 403으로 거부합니다. 이전 대화 포함을 선택하면 답변까지 승인 대상입니다.
 
-아래는 학습용 정책이다. 부서가 다르면 전부 거부한다. 관리자도 기밀 접근이 자동 부여되지 않는다.
+## 호출 순서
 
-| 합성 계정 | 부서 | 역할 | 인가 | 일반 검색 | 기밀 검색 | 등록 및 작업 조회 |
-|---|---|---|---|---|---|---|
-| EMP-001 | IT | 직원 | 일반 | O | X | X |
-| EMP-002 | IT | 직원 | 기밀 | O | O | X |
-| ADM-001 | IT | 관리자 | 일반 | O | X | 일반 |
-| ADM-002 | IT | 관리자 | 기밀 | O | O | 일반·기밀 |
-| ADM-003 | HR | 관리자 | 기밀 | O | O | 일반·기밀 |
-| EMP-003 | Finance | 직원 | 일반 | O | X | X |
+1. GET /health의 mode=live와 UI /_stcore/health를 확인합니다. 상태 응답만으로 D/E 연결을 보장하지 않습니다.
+2. Streamlit OIDC 로그인 후 Bearer access token으로 GET /me 또는 GET /auth/me를 호출합니다. 후자는 sub, role, department, clearance를 반환합니다. 쿠키 기반 로그인·갱신·로그아웃과 E 운영 요약 중계는 제안 단계입니다.
+3. 관리자가 POST /documents에 multipart file을 전송합니다. application/pdf, 최대 10 MiB입니다. 부서는 인증 정보로 결정합니다. classification 생략 시 미분류이며 민감하거나 텍스트를 확인할 수 없는 페이지가 있으면 기밀로 상향합니다. 같은 등록 재시도에는 동일한 Idempotency-Key를 사용합니다.
+4. 202의 document_id와 job_id를 별도로 보관합니다. GET /jobs/{job_id}에서 PENDING, PROCESSING, SUCCEEDED 또는 FAILED를 확인합니다. SUCCEEDED 이후 GET /documents/{document_id}로 version 및 READY를 확인합니다. 다른 등록자에게는 404입니다. 미분류 문서는 READY여도 검색되지 않습니다. 실패 원인은 작업 ID로 E Worker 로그에서 확인합니다.
+5. POST /chat은 question 1~2000자, history 최대 12개, attachment 최대 10000자, top_k 1~20(기본 5), include_ops(기본 false)를 받습니다. 관리자 일반 경로만 운영 근거를 요청할 수 있습니다. sources가 비어 있는 200도 정상입니다. X-Request-ID로 D 요청과 C 응답을 연결합니다.
+6. E의 409, 413, 415, 422와 하위 500, 503을 구분합니다. 하위 인증 실패 401은 Gateway에서 502로 처리하여 사용자 로그인 만료 401과 구분합니다. 오류 응답은 error.code, request_id를 포함합니다.
 
-일반 승인만 AWS 경로 대상이다. 실습에서는 정확히 일치하는 단일 질문 또는 허용 해시의 합성 PDF로 한정한다. 미승인 일반 PDF는 내부, 미분류 질문은 내부, 미분류 PDF는 거부한다. 기밀 PDF는 기밀 인가 관리자만 내부 등록한다. 실습에서 미분류 문서는 검색하지 않는다. 질문 분류는 처리 위치를 결정하며 기밀 문서 열람 권한을 부여하지 않는다.
-
-## 2. API 제안 · 코드와 대조할 항목
-
-모든 UI 호출은 Gateway를 경유한다. 사용자 토큰과 서비스 토큰은 용도가 다르다. 이 예시는 루프백 테스트만 지원한다.
-
-| UI → Gateway | Gateway → 대상 | 요청·응답 |
-|---|---|---|
-| POST /chat | D POST /chat | JSON question, history(문자열 배열), attachment(합성 텍스트). answer, sources 배열. 각 항목 doc_id/version/page/chunk_id. 근거 부족은 빈 배열. |
-| POST /documents | E POST /documents | multipart file, department, classification. E의 202와 문자열 document_id/job_id 기대. UI에 반환하는 job_id는 Gateway 임시 별칭. |
-| GET /jobs/{id} | E GET /jobs/{실제ID} | 부서·등급·관리자 재확인 후 status. QUEUED/PROCESSING/READY/FAILED. |
-| GET /me | C 자체 | 검증한 프로필. 프론트가 보낸 role은 권한 근거로 사용하지 않음. |
-
-실습 오류 예시 `{"error":{"code":"DENIED"},"request_id":"예시"}`. 400 PDF 검사, 401 인증, 403 권한, 404 알 수 없는 작업, 422 필드, 502 잘못된 응답, 503 하위 서비스 장애. 응답 헤더 X-Request-ID로 C 요청을 식별한다. 하위 오류 원문은 숨긴다.
-
-## 3. 연결 전 확인
-
-- [ ] A/C가 실제 Cognito 그룹과 속성, 사용자 ID, 직급 표시 출처를 합의한다. B와 내부 통신·엔드포인트를 확인한다.
-- [ ] C/D/E가 clearance 도입, 등급 값, 미분류 처리, 권한 변경 및 작업 소유 범위를 확정한다.
-- [ ] D는 출처 형태·근거 없음·답변 오류, E는 multipart 키·작업 ID·상태·오류를 확인한다. 실습은 D의 운영 근거와 E의 attempts/error_code를 아직 표시하지 않는다.
-- [ ] local 모드는 D 내부 8101 / 외부 역할 8102, E 내부 8201 / 외부 역할 8202를 제안한다. 네 개 서비스가 필수라는 의미는 없다. 팀의 실제 포트와 경로에 맞게 C의 router.py를 조정한다.
-- [ ] C→D/E는 실습용 RS256 Bearer 토큰이다. 고정한 로컬 공개키 주소 http://127.0.0.1:8000/lab/jwks 에서 검증한다. iss=urn:safedesk:gateway, aud=D 또는 E, exp=60초 수명, sub/role/department/clearance/classification/route. 재시작하면 공개키도 바뀐다. 실습용 발급 키는 사용자용과 공유하므로 팀 운영 환경에 쓰지 않는다. 실제 서비스 인증 방식·키 분리·전달 필드 최소화는 별도 합의한다.
-- [ ] 허용 목록 관리 주체와 PDF 해시 승인 절차를 정한다. 실습 해시는 배포 승인 근거가 아니다. 하위 서비스는 AWS나 실 GPU에 연결하지 않은 합성 CPU 환경으로 준비한다.
-
-공유·합의 여부는 미확인이다. 팀 API가 다르면 상대방의 코드를 바꾸기 전에 C 어댑터에서 매핑할 수 있는지 확인한다.
+실배포 전 직원·관리자 각각의 로그인, 타 부서 차단, 승인 질문, 빈 출처, PDF 등록과 Worker 처리, 재시작 후 조회를 실제 환경에서 검증합니다.

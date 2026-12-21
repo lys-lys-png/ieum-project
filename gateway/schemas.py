@@ -1,5 +1,6 @@
 # UI 입력과 서버가 검증한 사용자 정보를 분리한다.
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,7 +31,9 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[str] = Field(default_factory=list, max_length=12)
     # 첨부 텍스트의 현행 요청 한도
-    attachment: str = Field(default="", max_length=2000)
+    attachment: str = Field(default="", max_length=10000)
+    top_k: int = Field(default=5, ge=1, le=20, strict=True)
+    include_ops: bool = Field(default=False, strict=True)
 
 
 class Source(BaseModel):
@@ -50,17 +53,12 @@ class Answer(BaseModel):
 
 
 class Registration(BaseModel):
-    model_config = ConfigDict(strict=True)
-    document_id: str = Field(min_length=1, max_length=256)
-    job_id: str = Field(pattern=r"^[a-zA-Z0-9_:-]{1,256}$")
-    version: int | None = Field(default=None, ge=1)
+    document_id: UUID
+    job_id: UUID
+    status: Literal["PENDING", "PROCESSING", "SUCCEEDED", "FAILED"]
 
 
-class Progress(BaseModel):
-    model_config = ConfigDict(strict=True)
-    status: Literal["QUEUED", "PROCESSING", "SUCCEEDED", "READY", "FAILED", "DELETED"]
-    attempts: int | None = Field(default=None, ge=0)
-    error_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,64}$")
-    document_status: (
-        Literal["QUEUED", "PROCESSING", "READY", "FAILED", "DELETED"] | None
-    ) = None
+class Document(BaseModel):
+    document_id: UUID
+    version: int = Field(strict=True, ge=1)
+    status: Literal["PENDING", "PROCESSING", "READY", "FAILED"]

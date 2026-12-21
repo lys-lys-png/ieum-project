@@ -25,8 +25,8 @@ def manage(u, dept, grade, permission):
     if (
         not allowed(u, permission)
         or u.department != dept
-        or grade not in ("general", "confidential")
-        or not allowed(u, "document:read_" + grade)
+        or grade not in ("general", "confidential", "unclassified")
+        or (grade != "unclassified" and not allowed(u, "document:read_" + grade))
     ):
         raise HTTPException(403, "DENIED")
 
@@ -34,17 +34,17 @@ def manage(u, dept, grade, permission):
 def classify(q, settings):
     if any(sensitive(t) for t in [q.question, *q.history, q.attachment]):
         return "internal", "confidential"
-    if (
-        not q.history
-        and not q.attachment
-        and sha256(q.question.encode()).hexdigest() in settings.questions
-    ):
+    # Every part sent externally must have explicit approval.
+    parts = [q.question, *q.history]
+    if q.attachment:
+        parts.append(q.attachment)
+    if all(sha256(part.encode()).hexdigest() in settings.questions for part in parts):
         return "external", "general"
     return "internal", "unclassified"
 
 
-def pdf_route(u, department, grade, data, text, settings):
-    if sensitive(text):
+def pdf_route(u, department, grade, data, restricted, settings):
+    if restricted:
         grade = "confidential"
     manage(u, department, grade, "document:upload")
     external = grade == "general" and sha256(data).hexdigest() in settings.pdfs

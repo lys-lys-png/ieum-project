@@ -60,7 +60,7 @@ class Settings:
     mode: str
     urls: dict
     timeout: float
-    e_aud: str = ""
+    document_db: str = ""
     questions: frozenset = field(default_factory=frozenset)
     pdfs: frozenset = field(default_factory=frozenset)
 
@@ -71,8 +71,6 @@ class Settings:
             outside = self.urls.get((service, "external"))
             if inside and outside and inside == outside:
                 raise ValueError("내부와 일반 처리 주소가 동일합니다.")
-        if self.e_aud == "D":
-            raise ValueError("D와 E의 audience를 구분하세요.")
 
     @classmethod
     def deployment(cls):
@@ -85,7 +83,7 @@ class Settings:
             "live",
             urls,
             seconds(required("REQUEST_TIMEOUT")),
-            os.getenv("E_JWT_AUDIENCE", "").strip(),
+            os.getenv("DOCUMENT_STATE_DB", "").strip(),
             digests("APPROVED_QUESTIONS_FILE"),
             digests("APPROVED_PDFS_FILE"),
         )

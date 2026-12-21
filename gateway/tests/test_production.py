@@ -10,7 +10,7 @@ import httpx
 import jwt
 import pymupdf
 import pytest
-from cryptography.fernet import Fernet
+import secrets
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
@@ -18,6 +18,8 @@ from gateway.main import production
 from gateway.policy import allowed
 from gateway.schemas import User
 
+JOB = "fcca786c-f1ef-4ea7-97a8-81c4b10bb158"
+DOC = "339cc040-fe10-4b5a-80c8-55c5f423d699"
 BASE = "https://issuer.invalid/pool"
 QUESTION = "테스트용 승인 질문"
 PERMISSIONS = (
@@ -82,8 +84,8 @@ def env(tmp_path, monkeypatch, keys):
             serialization.NoEncryption(),
         )
     )
-    handle = tmp_path / "handle"
-    handle.write_bytes(Fernet.generate_key())
+    handle = tmp_path / "e-secret"
+    handle.write_bytes(secrets.token_hex(32).encode())
     questions = tmp_path / "questions"
     questions.write_text(sha256(QUESTION.encode()).hexdigest())
     with pymupdf.open() as doc:
@@ -98,14 +100,14 @@ def env(tmp_path, monkeypatch, keys):
         "REQUEST_TIMEOUT": "2",
         "SERVICE_KEY_FILE": str(key),
         "SERVICE_KID": "test-svc",
-        "JOB_HANDLE_KEY_FILE": str(handle),
+        "E_JWT_SECRET_FILE": str(handle),
         "APPROVED_QUESTIONS_FILE": str(questions),
         "APPROVED_PDFS_FILE": str(pdfs),
         "INTERNAL_RAG_URL": "https://internal-d.invalid",
         "AWS_RAG_URL": "https://external-d.invalid",
         "INTERNAL_DOCUMENT_URL": "https://internal-e.invalid",
         "AWS_DOCUMENT_URL": "https://external-e.invalid",
-        "E_JWT_AUDIENCE": "test-doc",
+        "DOCUMENT_STATE_DB": str(tmp_path / "state.db"),
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(
@@ -152,27 +154,35 @@ def env(tmp_path, monkeypatch, keys):
             "internal-e.invalid",
             "external-e.invalid",
         }
-        aud = "D" if host.endswith("-d.invalid") else "test-doc"
+        is_d = host.endswith("-d.invalid")
         token = req.headers["authorization"].removeprefix("Bearer ")
         claims = jwt.decode(
-            token,
-            service.public_key(),
-            algorithms=["RS256"],
-            issuer="urn:ieum:gateway",
-            audience=aud,
+            token, service.public_key() if is_d else handle.read_bytes(),
+            algorithms=["RS256" if is_d else "HS256"],
+            issuer="urn:ieum:gateway" if is_d else "ieum-gateway",
+            audience="D" if is_d else "document-api",
         )
         assert claims["sub"] == "test-user" and 0 < claims["exp"] - time.time() <= 60
-        assert claims["route"] == host.split("-")[0]
+        assert claims["exp"] - claims["iat"] == 60
+        assert claims["classification"] in ("GENERAL", "CONFIDENTIAL", "UNCLASSIFIED")
+        if is_d:
+            assert claims["route"] == host.split("-")[0].upper()
+            assert claims["role"] in ("ADMIN", "EMPLOYEE")
+            assert claims["clearance"] in ("GENERAL", "CONFIDENTIAL")
+            ctx.rid = req.headers["X-Request-ID"]
+        else:
+            assert claims["role"] == "admin"
+            ctx.key = req.headers.get("Idempotency-Key")
         if host.startswith("external"):
-            assert claims["classification"] == "general"
+            assert claims["classification"] == "GENERAL"
         if ctx.failure:
             raise httpx.ReadTimeout("simulated")
         if ctx.upstream_status:
             return httpx.Response(ctx.upstream_status, json={"error": {"code": "test"}})
-        if aud == "D":
+        if is_d:
             assert req.url.path == "/chat" and req.method == "POST"
             ctx.body = json.loads(req.read())
-            assert set(ctx.body) == {"question", "history", "attachment"}
+            assert set(ctx.body) == {"question", "history", "attachment", "top_k", "include_ops"}
             return httpx.Response(
                 200,
                 json={
@@ -186,17 +196,13 @@ def env(tmp_path, monkeypatch, keys):
         if req.method == "POST":
             assert req.url.path == "/documents"
             body = req.read()
-            assert ctx.pdf in body and all(
-                f'name="{k}"'.encode() in body
-                for k in ("file", "department", "classification")
-            )
-            return httpx.Response(
-                202, json={"job_id": "job-1", "document_id": "doc-1", "version": 1}
-            )
-        assert req.method == "GET" and req.url.path == "/jobs/job-1"
-        return httpx.Response(
-            200, json={"status": "SUCCEEDED", "document_status": "READY", "attempts": 1}
-        )
+            assert b'name="file"' in body and b"application/pdf" in body
+            return httpx.Response(202, json=dict(job_id=JOB, document_id=DOC, status="PENDING"))
+        assert req.method == "GET"
+        if req.url.path == "/documents/" + DOC:
+            return httpx.Response(200, json=dict(document_id=DOC, version=1, status="READY"))
+        assert req.url.path == "/jobs/" + JOB
+        return httpx.Response(200, json=dict(job_id=JOB, document_id=DOC, status="SUCCEEDED"))
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
     yield ctx
@@ -224,7 +230,7 @@ def test_routes(env):
         "/me",
         "/chat",
         "/documents",
-        "/jobs/{id}",
+        "/jobs/{job_id}", "/documents/{document_id}", "/auth/me",
     }
     assert c.get("/health").json()["mode"] == "live"
     assert c.post("/lab/login/example").status_code == 404
@@ -283,7 +289,7 @@ def test_masking(env, field):
 )
 def test_unclassified(env, question, extra):
     assert ask(env, question, **extra).status_code == 403
-    assert env.calls == [("internal-d.invalid", "/chat")]
+    assert not env.calls
 
 
 def test_clearance(env):
@@ -293,7 +299,7 @@ def test_clearance(env):
         json={"question": "기밀", "clearance": "confidential", "role": "admin"},
     )
     assert r.status_code == 403 and "answer" not in r.json()
-    assert env.calls == [("internal-d.invalid", "/chat")]
+    assert not env.calls
 
 
 @pytest.mark.parametrize(
@@ -335,8 +341,8 @@ def test_no_external_retry(env, service):
     [
         ({"role": "employee"}, 403),
         ({"department": "HR"}, 403),
-        ({"grade": "unclassified"}, 403),
-        ({"raw": b"invalid"}, 400),
+
+        ({"raw": b"invalid"}, 415),
     ],
 )
 def test_denied_upload(env, params, status):
@@ -349,33 +355,24 @@ def test_denied_upload(env, params, status):
 )
 def test_registration_and_status(env, grade, route):
     r = upload(env, grade)
-    assert r.status_code == 202 and r.json()["document_id"] == "doc-1"
-    alias = r.json()["job_id"]
-    assert alias != "job-1"
-    path = "/jobs/" + alias
-    assert env.client.get(path, headers=env.headers(dept="HR")).status_code == 403
+    assert r.status_code == 202 and r.json() == dict(job_id=JOB, document_id=DOC, status="PENDING")
+    path = "/jobs/" + JOB
+    for kwargs in (dict(dept="HR"), dict(sub="other")):
+        assert env.client.get(path, headers=env.headers(**kwargs)).status_code == 404
     assert env.client.get(path, headers=env.headers(role="employee")).status_code == 403
-    assert env.client.get(path + "X", headers=env.headers()).status_code == 404
+    assert env.client.get(path + "X", headers=env.headers()).status_code == 422
     if grade == "confidential":
-        assert (
-            env.client.get(path, headers=env.headers(grade="general")).status_code
-            == 403
-        )
+        assert env.client.get(path, headers=env.headers(grade="general")).status_code == 403
     assert len(env.calls) == 1
-    with TestClient(production()) as after_restart:
-        result = after_restart.get(path, headers=env.headers())
-    assert (
-        result.json()["document_status"] == "READY"
-        and result.json()["status"] == "SUCCEEDED"
-    )
-    assert env.calls == [
-        (route + "-e.invalid", "/documents"),
-        (route + "-e.invalid", "/jobs/job-1"),
-    ]
+    with TestClient(production()) as client:
+        result = client.get(path, headers=env.headers())
+        assert result.json() == dict(job_id=JOB, document_id=DOC, status="SUCCEEDED")
+        assert client.get("/documents/" + DOC, headers=env.headers()).json()["status"] == "READY"
+    assert env.calls == [(route+"-e.invalid", p) for p in ("/documents", path, "/documents/"+DOC)]
 
 
 @pytest.mark.parametrize(
-    "variable", ["E_JWT_AUDIENCE", "JOB_HANDLE_KEY_FILE", "INTERNAL_DOCUMENT_URL"]
+    "variable", ["DOCUMENT_STATE_DB", "E_JWT_SECRET_FILE", "INTERNAL_DOCUMENT_URL"]
 )
 def test_missing_document_config(env, monkeypatch, variable):
     monkeypatch.delenv(variable)

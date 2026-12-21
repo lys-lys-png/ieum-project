@@ -65,14 +65,19 @@ def production():
     def me(u: Annotated[User, Depends(current)]):
         return u
 
+    @app.get("/auth/me")
+    def profile(u: Annotated[User, Depends(current)]):
+        return {"sub": u.user_id, "role": u.role, "department": u.department,
+                "clearance": u.clearance.upper()}
+
     @app.post("/chat")
-    def chat(q: Question, u: Annotated[User, Depends(current)]):
+    def chat(request: Request, q: Question, u: Annotated[User, Depends(current)]):
         if not allowed(u, "chat:use"):
             raise HTTPException(403, "DENIED")
         if not q.question.strip():
             raise HTTPException(422, "EMPTY_QUESTION")
         route, grade = classify(q, settings)
-        return api.chat(u, route, grade, q)
+        return api.chat(u, route, grade, q, request.state.rid)
 
-    register_document_routes(app, current, api, services, settings)
+    register_document_routes(app, current, api, settings)
     return app

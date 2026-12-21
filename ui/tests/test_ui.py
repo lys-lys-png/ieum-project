@@ -36,6 +36,10 @@ def test_ui_session(monkeypatch):
                     "clearance": "general",
                 },
             )
+        if url.endswith("/jobs/job1"):
+            return httpx.Response(200, json={"status": "SUCCEEDED"})
+        if url.endswith("/documents/doc1"):
+            return httpx.Response(200, json={"status": "READY", "version": 2})
         assert url.endswith("/chat") and method == "POST"
         return httpx.Response(
             200,
@@ -73,6 +77,10 @@ def test_ui_session(monkeypatch):
     app.switch_page(str(root / "pages/admin_documents.py"))
     run()
     assert any(b.label == "문서 등록" for b in app.button)
+    app.session_state["job"] = {"job_id": "job1", "document_id": "doc1"}
+    app.session_state["job_grade"] = "general"
+    run()
+    assert any("READY" in t.value for t in app.text)
     state["status"] = 401
     run()
     assert app.button[0].label == "다시 로그인"
