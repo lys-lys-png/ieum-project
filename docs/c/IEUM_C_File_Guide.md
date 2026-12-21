@@ -102,7 +102,7 @@ python -m uvicorn gateway.main:production --factory --host 127.0.0.1 --port 8000
 python -m streamlit run ui/entrypoint/streamlit_app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-`GET /healthz`의 `mode=live`는 앱의 기동 여부만 보여준다. 설정이 없으면 이전처럼 가상 계정으로 자동 전환하지 않는다. 이전 CPU ZIP의 실행기와 이 버전은 서로 섞지 않는다.
+`GET /health`의 `mode=live`는 앱의 기동 여부만 보여준다. 설정이 없으면 이전처럼 가상 계정으로 자동 전환하지 않는다. 이전 CPU ZIP의 실행기와 이 버전은 서로 섞지 않는다.
 
 ### 이미지 빌드
 
@@ -113,4 +113,4 @@ docker build -f gateway/Dockerfile -t ieum-gateway:local .
 docker build -f ui/Dockerfile -t ieum-ui:local .
 ```
 
-A에는 두 Dockerfile 경로와 루트 빌드 기준을, B에는 포트 8000·8501, 서비스별 설정·키 마운트 및 Gateway `/healthz`를 전달한다. UI 이미지에는 Gateway의 설정 검증 모듈과 패키지 표시 파일만 같이 넣는다. 이 패키지로 기존 CI, Kubernetes, DNS 또는 보안 정책을 수정하지 않았다.
+A에는 두 Dockerfile 경로와 루트 빌드 기준을, B에는 포트 8000·8501, 서비스별 설정·키 마운트 및 Gateway `/health`를 전달한다. UI 이미지에는 Gateway의 설정 검증 모듈과 패키지 표시 파일만 같이 넣는다. 이 패키지로 기존 CI, Kubernetes, DNS 또는 보안 정책을 수정하지 않았다.

@@ -75,7 +75,7 @@
 | 담당 | 확인하거나 이어서 구현할 사항 |
 |---|---|
 | A/C | 실제 로그인·로그아웃, issuer·client ID·그룹 이름, callback 등록 및 토큰 전달. 현재 그룹 해석은 `employee/admin`, `dept_it/dept_hr/dept_finance`, `clearance_general/clearance_confidential`을 전제한다. |
-| B/C | 두 이미지 빌드, 내부 HTTPS·키 마운트, 하위 API 직접 접근 차단, 서비스 공개키 접근, `/readyz`와 `/metrics` 연동. 현재 Gateway 상태 API는 `/healthz`다. |
+| B/C | 두 이미지 빌드, 내부 HTTPS·키 마운트, 하위 API 직접 접근 차단, 서비스 공개키 접근, `/ready`와 `/metrics` 연동. 현재 Gateway 상태 API는 `/health`다. |
 | C/D | D가 실제 검색 전에 부서·인가·활성 버전·READY·모델을 제한하는지 검증한다. 출처 4개 필드만으로 Gateway가 원본 문서의 부서를 독립적으로 확인할 수 없다. 실제 인프라 조회 권한과 운영 근거 표시도 남아 있다. |
 | C/E | E의 audience·필수 claim·상태 계약 및 재인가 확인. 목록·삭제 API와 제한된 주기 조회는 미구현이다. 미분류 PDF는 현재 C에서 등록 거부하며 전체 계획의 내부 처리 범위와 최종 정책을 협의한다. |
 | C | 외부 승인 목록의 관리 주체와 실제 승인 데이터가 필요하다. 승인 목록이 없으면 일반 질문도 미분류로 처리될 수 있다. 미분류 질문은 내부 전달 후 정상 답변을 차단하므로 기존 01번 연차 질의를 그대로 성공 사례로 집계하지 않는다. |

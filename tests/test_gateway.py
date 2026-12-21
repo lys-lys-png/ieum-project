@@ -27,7 +27,7 @@ def upload(uid="ADM-001", grade="general", pdf="general", dept="IT"):
         files={"file":("sample.pdf",Path("fixtures/"+pdf+".pdf").read_bytes(),"application/pdf")})
 
 def test_health():
-    assert api.get("/healthz").json()["status"] == "ok"
+    assert api.get("/health").json()["status"] == "ok"
     assert api.get("/me",headers=headers()).json()["role"] == "employee"
 
 @pytest.mark.parametrize("bad",[{"exp":1},{"iss":"other"},{"client_id":"other"},{"token_use":"id"}])
