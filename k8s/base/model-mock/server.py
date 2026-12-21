@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 app = FastAPI()
 MODEL = "mock-safedesk"
-@app.get("/healthz")
+@app.get("/health")
 def health(): return {"status":"ok", "mode":"mock"}
 @app.get("/v1/models")
 def models(): return {"object":"list", "data":[{"id":MODEL,"object":"model"}]}

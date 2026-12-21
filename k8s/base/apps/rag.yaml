@@ -28,12 +28,12 @@ spec:
           containerPort: 8000
         readinessProbe:
           httpGet:
-            path: /readyz
+            path: /ready
             port: http
           periodSeconds: 5
         startupProbe:
           httpGet:
-            path: /healthz
+            path: /health
             port: http
           periodSeconds: 5
           failureThreshold: 60

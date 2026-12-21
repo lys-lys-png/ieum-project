@@ -5,7 +5,7 @@ app=FastAPI()
 MODEL=os.environ["EMBEDDING_MODEL_ID"]
 encoder=SentenceTransformer(os.environ.get("MODEL_PATH","/model"),device="cpu",local_files_only=True)
 NORMALIZE=os.environ.get("NORMALIZE_EMBEDDINGS","true").lower()=="true"
-@app.get("/healthz")
+@app.get("/health")
 def health(): return {"status":"ok","model":MODEL,"dimension":encoder.get_sentence_embedding_dimension()}
 @app.post("/v1/embeddings")
 def embeddings(body:dict):
