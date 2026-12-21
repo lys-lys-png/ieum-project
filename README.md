@@ -46,8 +46,8 @@ python scripts/generate_final_report.py
 ```
 
 ## 3. 주요 엔드포인트
-- `GET /healthz` : 컨테이너 Liveness 프로브 및 `X-Request-ID` 전파
-- `GET /readyz` : `pgvector` DB 연결 및 임베딩 계약 일치 확인
+- `GET /health` : 컨테이너 Liveness 프로브 및 `X-Request-ID` 전파
+- `GET /ready` : `pgvector` DB 연결 및 임베딩 계약 일치 확인
 - `GET /metrics` : Prometheus 비민감 메트릭 (관리망 전용)
 - `POST /chat` : ACL 선필터 RAG 질의응답 및 출처 반환
 - `GET /ops/summary` : 관리자 전용 AWS 읽기 전용 상태 요약 (일반 경로 전용)
@@ -64,5 +64,5 @@ image=ieum-rag:$sha
 docker build --label org.opencontainers.image.revision=$sha -t "$image" .
 docker image inspect "$image" --format '{{.Id}}'
 ```
-- B K8s(`k8s/base/apps/rag.yaml`): 포트 `8000`, `startupProbe: /healthz`, `readinessProbe: /readyz`, Secret `rag-runtime`
+- B K8s(`k8s/base/apps/rag.yaml`): 포트 `8000`, `startupProbe: /health`, `readinessProbe: /ready`, Secret `rag-runtime`
 - E 실데이터 E5 규격: `intfloat/multilingual-e5-small` (revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, 384차원, L2 정규화, `query: ` 접두어, `cosine` `<=>`)

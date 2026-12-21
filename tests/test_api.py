@@ -26,8 +26,8 @@ def _generate_rs256_pair():
     return priv_pem, pub_pem
 
 
-def test_healthz_propagates_request_id_header():
-    res = client.get("/healthz", headers={"X-Request-ID": "REQ-HEALTH-001"})
+def test_health_propagates_request_id_header():
+    res = client.get("/health", headers={"X-Request-ID": "REQ-HEALTH-001"})
     assert res.status_code == 200
     assert res.headers["x-request-id"] == "REQ-HEALTH-001"
     assert res.json()["service"] == "ieum-rag"

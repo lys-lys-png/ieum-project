@@ -86,13 +86,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-@app.get("/healthz")
-def healthz():
+@app.get("/health")
+def health():
     return {"status": "ok", "service": "ieum-rag", "route_mode": settings.ROUTE_MODE, "llm_mode": settings.LLM_MODE}
 
 
-@app.get("/readyz")
-def readyz():
+@app.get("/ready")
+def ready():
     if not repo.check_connection():
         raise HTTPException(status_code=503, detail="SERVICE_UNAVAILABLE")
     return {"status": "ready"}
