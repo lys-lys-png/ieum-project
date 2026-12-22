@@ -7,7 +7,18 @@
 - E_JWT_SECRET_FILE에 E와 같은 HS256 전용 비밀값을 주입합니다. 양끝 공백을 제외한 32바이트 이상이며 D 키와 분리합니다. iss=ieum-gateway, aud=document-api, role=admin, sub, department, classification, iat, exp를 전송합니다.
 - DOCUMENT_STATE_DB는 SQLite 파일의 절대 경로입니다. 컨테이너에서는 /var/lib/ieum을 UID 10001 전용 쓰기 가능 영속 볼륨으로 연결합니다. PDF와 토큰은 보관하지 않습니다. 등록자, 부서, 등급, UUID, 경로 매핑이 사라지면 기존 문서를 조회할 수 없습니다. 단일 인스턴스 기준이며 복제 배포 전 공유 저장소로 이전해야 합니다. 이전 암호화 작업 별칭은 호환되지 않습니다.
 - 기존 JOB_HANDLE_KEY_FILE 및 E_JWT_AUDIENCE는 사용하지 않습니다. INTERNAL 및 AWS의 RAG, DOCUMENT 기본 URL은 서비스별로 실제 주소를 주입합니다. 장애 시 외부 경로로 재시도하지 않습니다.
+- 학원 CPU 통합 환경에서 ClusterIP HTTP를 사용할 때 아래 변수를 설정합니다. URL에는 Service 포트를 넣고, 허용값에는 URL과 같은 `<service>.<namespace>.svc.cluster.local` 호스트명만 넣습니다. 표의 주소는 B 기본 매니페스트의 Service 이름·포트와 `cluster.local` 기준입니다.
 - APPROVED_QUESTIONS_FILE 및 APPROVED_PDFS_FILE은 공백으로 구분한 소문자 SHA-256 목록입니다. 입력 전체가 승인된 경우에만 일반 외부 전송을 허용합니다. 목록이 비어 있으면 일반 외부 전송은 차단됩니다. 민감한 질문은 기밀 인가 후 내부에서만 처리하고 미분류 질문은 403으로 거부합니다. 이전 대화 포함을 선택하면 답변까지 승인 대상입니다.
+
+| 배포 | 기본 URL 예시 | HTTP 허용 설정 |
+| --- | --- | --- |
+| Gateway → D | `INTERNAL_RAG_URL=http://rag.app.svc.cluster.local:8000` | `INTERNAL_RAG_HTTP_HOST=rag.app.svc.cluster.local` |
+| Gateway → E | `INTERNAL_DOCUMENT_URL=http://document-api.app.svc.cluster.local:8000` | `INTERNAL_DOCUMENT_HTTP_HOST=document-api.app.svc.cluster.local` |
+| UI → Gateway | `GATEWAY_URL=http://gateway.app.svc.cluster.local:8000` | `GATEWAY_HTTP_HOST=gateway.app.svc.cluster.local` |
+
+위 HTTP 예외는 세 내부 주소에 적용합니다. Cognito 콜백에는 등록된 HTTPS 주소를 사용합니다. 기본 차단 NetworkPolicy를 적용한 환경에서는 D에서 Gateway 서비스 JWKS로 연결하고 UI와 Gateway에서 각자 사용하는 Cognito HTTPS 엔드포인트로 연결할 수 있어야 합니다.
+
+기존 Gateway 상태 DB가 있을 때 E의 기본 URL을 변경하면 거기에 등록된 기존 작업은 `JOB_TARGET_CHANGED`로 조회가 차단됩니다. 시험용 문서는 변경 후 Gateway를 거쳐 새로 등록합니다.
 
 ## 호출 순서
 

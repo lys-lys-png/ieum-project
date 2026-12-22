@@ -12,7 +12,10 @@ def call(method, path, **options):
     if path != "/health" and "token" in st.session_state:
         headers["Authorization"] = "Bearer " + st.session_state.token
     try:
-        url = base(required("GATEWAY_URL"))
+        url = base(
+            required("GATEWAY_URL"),
+            cluster_http_host=os.getenv("GATEWAY_HTTP_HOST", ""),
+        )
         r = httpx.request(
             method,
             url + path,

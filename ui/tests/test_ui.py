@@ -4,18 +4,27 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 
-def test_ui_session(monkeypatch):
-    monkeypatch.setenv("GATEWAY_URL", "https://gateway.invalid")
+@pytest.mark.parametrize(
+    "gateway_url, http_host",
+    [
+        ("https://gateway.invalid", ""),
+        ("http://gateway.app.svc.cluster.local:8000", "gateway.app.svc.cluster.local"),
+    ],
+)
+def test_ui_session(monkeypatch, gateway_url, http_host):
+    monkeypatch.setenv("GATEWAY_URL", gateway_url)
+    monkeypatch.setenv("GATEWAY_HTTP_HOST", http_host)
     monkeypatch.setenv("REQUEST_TIMEOUT", "2")
     user = SimpleNamespace(is_logged_in=False, tokens={})
     state = {"role": "employee", "status": 200}
 
     def response(method, url, **params):
-        assert url.startswith("https://gateway.invalid/")
+        assert url.startswith(gateway_url + "/")
         if url.endswith("/health"):
             assert "Authorization" not in params["headers"]
             return httpx.Response(200, json={"mode": "live"})
