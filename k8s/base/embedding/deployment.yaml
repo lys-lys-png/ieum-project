@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: embedding
-        image: ieum/embedding:0.1.0
+        image: ieum/embedding:73b7fdc
         imagePullPolicy: Never
         resources:
           requests:

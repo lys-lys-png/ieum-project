@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: llm
-        image: ieum/mock-llm:0.1.0
+        image: ieum/mock-llm:73b7fdc
         imagePullPolicy: Never
         resources:
           requests:
