@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rag
+  template:
+    metadata:
+      labels:
+        app: rag
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+      containers:
+      - name: rag
+        image: ieum-rag:1e01984ae075fa4635abd48366941ae0cc08429d
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - secretRef:
+            name: rag-db-runtime
+        env:
+        - name: ROUTE_MODE
+          value: confidential
+        - name: AUTH_MODE
+          value: jwt
+        - name: INTERNAL_JWT_ALGORITHM
+          value: RS256
+        - name: INTERNAL_JWT_JWKS_URL
+          value: http://gateway.app.svc.cluster.local:8000/.well-known/jwks.json
+        - name: INTERNAL_JWT_ISSUER
+          value: urn:ieum:gateway
+        - name: INTERNAL_JWT_AUDIENCE
+          value: D
+        - name: EMBEDDING_MODE
+          value: openai_compatible
+        - name: EMBEDDING_MODEL_ID
+          value: intfloat/multilingual-e5-small
+        - name: EMBEDDING_MODEL_REVISION
+          value: 614241f622f53c4eeff9890bdc4f31cfecc418b3
+        - name: EMBEDDING_DIM
+          value: "384"
+        - name: EMBEDDING_BASE_URL
+          value: http://embedding.app.svc.cluster.local:8000/v1
+        - name: EMBEDDING_QUERY_PREFIX
+          value: auto
+        - name: LLM_MODE
+          value: vllm
+        - name: VLLM_BASE_URL
+          value: http://llm.app.svc.cluster.local:8000/v1
+        - name: VLLM_MODEL_ID
+          value: mock-safedesk
+        - name: AWS_TOOLS_MODE
+          value: mock
+        - name: DB_POOL_MAX
+          value: "3"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag
+  namespace: app
+spec:
+  type: ClusterIP
+  selector:
+    app: rag
+  ports:
+  - port: 8000
+    targetPort: 8000

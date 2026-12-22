@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/policies
+- ../cpu
+- document-pdf.yaml
+- document-e5-pvc.yaml
+- document-api.yaml
+- rag.yaml
+- gateway-state-pvc.yaml
+- gateway.yaml
+- ui.yaml
+- gateway-jwks-policy.yaml

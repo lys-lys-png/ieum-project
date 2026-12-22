@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: document-api
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: document-api
+  template:
+    metadata:
+      labels:
+        app: document-api
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      automountServiceAccountToken: false
+      containers:
+      - name: document-api
+        image: ieum-document:08a5a4db1ff388ad27f3158270fb36ef06efd79e
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - secretRef:
+            name: document-api-db-runtime
+        - secretRef:
+            name: b-cpu-e-auth
+        env:
+        - name: STORAGE_DIR
+          value: /data/pdf
+        - name: DEPARTMENTS
+          value: HR,IT
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+        volumeMounts:
+        - name: pdf
+          mountPath: /data/pdf
+      volumes:
+      - name: pdf
+        persistentVolumeClaim:
+          claimName: document-pdf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: document-api
+  namespace: app
+spec:
+  type: ClusterIP
+  selector:
+    app: document-api
+  ports:
+  - port: 8000
+    targetPort: 8000

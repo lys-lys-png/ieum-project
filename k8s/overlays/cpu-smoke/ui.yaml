@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ui
+  template:
+    metadata:
+      labels:
+        app: ui
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+      - name: ui
+        image: ieum-ui:a09c8a4
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8501
+        env:
+        - name: GATEWAY_URL
+          value: http://gateway.app.svc.cluster.local:8000
+        - name: GATEWAY_HTTP_HOST
+          value: gateway.app.svc.cluster.local
+        - name: REQUEST_TIMEOUT
+          value: "30"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: "1"
+            memory: 768Mi
+        startupProbe:
+          httpGet:
+            path: /_stcore/health
+            port: 8501
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /_stcore/health
+            port: 8501
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui
+  namespace: app
+spec:
+  type: ClusterIP
+  selector:
+    app: ui
+  ports:
+  - port: 8501
+    targetPort: 8501

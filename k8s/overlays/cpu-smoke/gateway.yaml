@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: gateway
+        image: ieum-gateway:a09c8a4
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: b-cpu-cognito
+        env:
+        - name: INTERNAL_RAG_URL
+          value: http://rag.app.svc.cluster.local:8000
+        - name: INTERNAL_RAG_HTTP_HOST
+          value: rag.app.svc.cluster.local
+        - name: INTERNAL_DOCUMENT_URL
+          value: http://document-api.app.svc.cluster.local:8000
+        - name: INTERNAL_DOCUMENT_HTTP_HOST
+          value: document-api.app.svc.cluster.local
+        - name: REQUEST_TIMEOUT
+          value: "30"
+        - name: SERVICE_KEY_FILE
+          value: /run/ieum/keys/service.pem
+        - name: SERVICE_KID
+          value: b-cpu-smoke-20261222
+        - name: E_JWT_SECRET_FILE
+          value: /run/ieum/keys/e-secret
+        - name: DOCUMENT_STATE_DB
+          value: /var/lib/ieum/documents.sqlite3
+        - name: AWS_RAG_URL
+          value: ""
+        - name: AWS_DOCUMENT_URL
+          value: ""
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+        volumeMounts:
+        - name: state
+          mountPath: /var/lib/ieum
+        - name: keys
+          mountPath: /run/ieum/keys
+          readOnly: true
+      volumes:
+      - name: state
+        persistentVolumeClaim:
+          claimName: gateway-state
+      - name: keys
+        secret:
+          secretName: b-cpu-gateway-keys
+          defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  type: ClusterIP
+  selector:
+    app: gateway
+  ports:
+  - port: 8000
+    targetPort: 8000
