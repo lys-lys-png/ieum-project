@@ -34,7 +34,7 @@ class Settings:
     EMBEDDING_DISTANCE_METRIC: str = os.getenv("EMBEDDING_DISTANCE_METRIC", "cosine").lower()
 
     LLM_MODE: str = os.getenv("LLM_MODE", "mock").lower()
-    BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
+    BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "global.anthropic.claude-haiku-5-5")
     VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "http://llm.app.svc.cluster.local:8000/v1")
     VLLM_MODEL_ID: str = os.getenv("VLLM_MODEL_ID", "safedesk-local")
     VLLM_API_KEY: str = os.getenv("VLLM_API_KEY", "")
