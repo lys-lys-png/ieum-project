@@ -1,0 +1,39 @@
+deployment:
+  replicas: 1
+hostNetwork: false
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: ieum-internal
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesGateway:
+    enabled: false
+  kubernetesIngress:
+    enabled: true
+    namespaces:
+    - app
+    ingressClass: ieum-internal
+    publishedService:
+      enabled: false
+ingressRoute:
+  dashboard:
+    enabled: false
+service:
+  spec:
+    type: ClusterIP
+ports:
+  web:
+    expose:
+      default: false
+  websecure:
+    expose:
+      default: true
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 300m
+    memory: 256Mi
