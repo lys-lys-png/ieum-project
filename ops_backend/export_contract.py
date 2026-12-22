@@ -22,9 +22,6 @@ def export():
             json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf8"
         )
 
-    from diagnostic_contract import contract
-
-    write("diagnostics-draft.json", contract.openapi())
     write("openapi.json", app.openapi())
     now = int(time.time())
     token = jwt.encode(
@@ -55,6 +52,18 @@ def export():
         result = c.get(url, headers={"Authorization": "Bearer " + token})
         result.raise_for_status()
         examples[url] = result.json()
+    response = c.post(
+        "/v1/diagnostics",
+        headers={"Authorization": "Bearer " + token},
+        json=dict(
+            region="ap-northeast-2",
+            resource_id="ec2-demo",
+            resource_type="ec2",
+            symptom="high_cpu",
+        ),
+    )
+    response.raise_for_status()
+    examples["POST /v1/diagnostics"] = response.json()
     write("samples.json", examples)
 
 

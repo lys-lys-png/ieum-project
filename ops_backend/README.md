@@ -24,7 +24,7 @@ docker run --rm -i --network none ieum-ops:local python - < smoke.py
 - GET /v1/resources/ec2, /v1/resources/ecs, /v1/resources/rds에 region 및 resource_id를 전달한다. 합성 환경은 ap-northeast-2와 ec2-demo, ecs-demo, rds-demo를 사용한다. ECS는 서비스별 집계만 제공한다.
 - GET /v1/metrics는 위 두 필드와 metric을 받는다. window_minutes 5~1440(기본 60), limit 1~288(기본 12). 최근 순 300초 평균으로 10분 초과는 delayed, 비었거나 불완전하면 unknown이다. latest가 null일 수 있다. 기간과 지연 기준은 초기 제안이다.
 - 401은 토큰 문제, 403은 권한 범위, 404는 리소스 없음, 422는 입력 오류, 429는 호출 제한, 502/503은 연동·설정 문제다. AWS 원본 오류를 노출하지 않는다.
-- [진단 계약](docs/diagnostics-draft.json)은 별도의 테스트용 스키마다. 실제 서비스에 마운트하지 않는다. 상태 판단, 진단 엔진 및 운영 대시보드는 12/21 이후 범위다.
+- 상태 요약은 GET /v1/health/summary에 region과 resource_id를 전달합니다. 진단은 POST /v1/diagnostics에 region, resource_id, resource_type, symptom을 전달합니다. 증상은 high_cpu, task_shortage, low_storage, missing_data입니다.
 
 ## A 승인 후 실제 조회
 
@@ -39,3 +39,7 @@ OPS_MODE=live와 OPS_TARGETS JSON을 별도로 주입한다. 예시의 값은 �
 ## 검증 범위
 
 CI는 ops_backend 변경과 워크플로 변경에 대해 Python 검사, 테스트, OpenAPI 비교, 이미지 빌드, 컨테이너 기동 및 Trivy HIGH/CRITICAL 검사를 수행하도록 구성했다. 배포 작업은 포함하지 않는다. GitHub 실행 결과는 별도 확인한다.
+
+## 상태 판단 기준
+
+CPU 5분 평균이 연속 3회 85% 이상, RDS 여유 공간 5 GiB 미만, ECS 실행 수가 목표보다 적을 때 warning으로 분류합니다. ECS 목표가 0이면 태스크 부족으로 보지 않습니다. EC2 상태 검사 실패와 명시적 RDS 장애는 critical입니다. 지표 누락, 지연, CPU 관측 구간 불연속은 unknown으로 표시합니다. 임계치는 초기 제안값입니다. candidates는 관측 기반 후보입니다. 진단은 조회만 수행합니다.
