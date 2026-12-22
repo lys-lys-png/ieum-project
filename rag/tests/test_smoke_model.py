@@ -1,7 +1,7 @@
 import json
 import httpx
 import pytest
-from scripts.smoke_model import run_smoke
+from rag.scripts.smoke_model import run_smoke
 
 
 def test_smoke_model_passes_with_vllm_api_key_and_embedding():

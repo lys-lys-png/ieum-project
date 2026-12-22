@@ -7,7 +7,10 @@ RUN useradd -m -u 1000 appuser
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY rag/ ./rag/
+COPY __init__.py auth.py config.py main.py metrics.py schemas.py service.py ./rag/
+COPY aws_tools/ ./rag/aws_tools/
+COPY providers/ ./rag/providers/
+COPY retrieval/ ./rag/retrieval/
 COPY scripts/ ./scripts/
 
 USER appuser

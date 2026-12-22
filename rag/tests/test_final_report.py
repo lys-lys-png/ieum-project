@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from scripts.generate_final_report import build_final_report
+from rag.scripts.generate_final_report import build_final_report
 
 
 def test_build_final_report_renders_eval_and_load_tables(tmp_path: Path):
