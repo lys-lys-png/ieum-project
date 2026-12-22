@@ -14,9 +14,9 @@ FILES = {
 }
 
 
-def check_vector(values):
+def check_vector(values, dimensions=DIMENSIONS):
     vector = np.asarray(values, dtype=np.float32)
-    if vector.shape != (DIMENSIONS,):
+    if vector.shape != (dimensions,):
         raise ValueError("DIMENSION_MISMATCH")
     if not np.isfinite(vector).all() or abs(float(np.linalg.norm(vector)) - 1) > 1e-5:
         raise ValueError("INVALID_VECTOR")

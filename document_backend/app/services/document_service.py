@@ -1,3 +1,6 @@
+import logging
+from adapters.storage.s3 import backend, object_key, open_store
+from adapters.queue.sqs import dispatch
 import hashlib
 import os
 from io import BytesIO
@@ -25,31 +28,63 @@ def register(file, claims, key):
 
     doc, job = uuid4(), uuid4()
     key = key or str(job)
-    name = f"{doc}.pdf"
+    kind = backend()
+    approved = claims.get("external_approved") is True
+    if kind == "s3" and (not approved or claims["classification"] != "GENERAL"):
+        raise HTTPException(403, "EXTERNAL_NOT_APPROVED")
+    name = object_key(kind, doc, 1, claims["classification"])
     user = claims["sub"]
     attrs = (hashlib.sha256(data).hexdigest(), claims["department"], claims["classification"])
-    path = None
+    path = store = version = None
+    url = os.environ["DATABASE_URL"]
+    status = "QUEUED" if kind == "minio" else "PENDING"
+    lock = "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))"
+    params = (user + ":" + key,)
     try:
         with psycopg.connect(os.environ["DATABASE_URL"]) as db:
-            db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (user + ":" + key,))
+            db.execute(lock, params)
             old = db.execute("""
-                SELECT d.id,j.id,d.sha256,d.department,d.classification,j.status
+                SELECT d.id,j.id,d.sha256,d.department,d.classification,j.status,d.backend
                 FROM jobs j JOIN documents d ON d.id=j.document_id
                 WHERE j.requester=%s AND j.idempotency_key=%s
             """, (user, key)).fetchone()
             if old:
-                if old[2:5] != attrs:
+                if old[2:5] != attrs or old[6] != kind:
                     raise HTTPException(409, "KEY_CONFLICT")
-                return dict(document_id=old[0], job_id=old[1], status=old[5])
-            db.execute("""
-                INSERT INTO documents(id,owner_id,storage_key,size_bytes,sha256,department,classification)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)
-            """, (doc, user, name, len(data), *attrs))
-            db.execute("INSERT INTO jobs(id,document_id,requester,idempotency_key) VALUES (%s,%s,%s,%s)",
-                       (job, doc, user, key))
-            path = save(name, data)
-    except (OSError, psycopg.Error):
-        if path:
-            path.unlink(missing_ok=True)
+                doc, job, status = old[0], old[1], old[5]
+            else:
+                if kind == "local":
+                    path = save(name, data)
+                else:
+                    store = open_store(kind)
+                    version = store.put(name, data, attrs[0])
+                db.execute("""
+                    INSERT INTO documents(id,owner_id,storage_key,size_bytes,sha256,department,
+                                          classification,backend,object_version,external_approved)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (doc, user, name, len(data), *attrs, kind, version, approved))
+                db.execute("""INSERT INTO jobs(id,document_id,requester,idempotency_key,status)
+                              VALUES (%s,%s,%s,%s,%s)""", (job, doc, user, key, status))
+    except HTTPException:
+        raise
+    except Exception:
+        if path or store:
+            try:
+                # Resolve ambiguous COMMIT before deleting a possibly live object.
+                with psycopg.connect(url) as check:
+                    check.execute(lock, params)
+                    if not check.execute("SELECT 1 FROM documents WHERE id=%s", (doc,)).fetchone():
+                        if path:
+                            path.unlink(missing_ok=True)
+                        else:
+                            store.delete(name, version)
+            except Exception:
+                logging.error("RECONCILE_UPLOAD document_id=%s", doc)
         raise HTTPException(503, "STORAGE_UNAVAILABLE") from None
-    return dict(document_id=doc, job_id=job, status="PENDING")
+    if kind == "s3" and status == "PENDING":
+        try:
+            if dispatch(url, job):
+                status = "QUEUED"
+        except Exception:
+            logging.warning("DISPATCH_PENDING job_id=%s", job)
+    return dict(document_id=doc, job_id=job, status=status)

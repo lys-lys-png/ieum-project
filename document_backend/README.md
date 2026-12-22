@@ -1,4 +1,8 @@
-# SafeDesk 문서 백엔드 · 12/15 개발판
+# SafeDesk 문서 백엔드
+
+[12/21–22 저장소·큐·Worker 실행 가이드](PIPELINE.md)
+
+## 로컬 개발판
 
 Python 3.12와 Docker Compose를 준비하고 document_backend에서 PowerShell로 실행한다.
 처음 생성한 DB 암호는 이후 실행에도 같은 값이 필요하다. 아래 예제는 최초 실행용이며 비밀은 로컬 비밀 관리 도구에 보관한다.
