@@ -1,0 +1,66 @@
+name: A branch RAG CI check
+
+on:
+  push:
+    branches:
+      - role/a-cloud-dr
+    paths:
+      - .github/workflows/rag-ci-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  rag-ci:
+    if: ${{ github.repository == 'lys-lys-png/ieum-project' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rag_user
+          POSTGRES_PASSWORD: rag_password
+          POSTGRES_DB: ieum_db
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U rag_user -d ieum_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out the RAG source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: b754d0c62e298a3b1f2198a0ad9cab8dbdb081bd # role/d-ai-rag
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Install RAG dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Load pgvector test fixtures
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$POSTGRES_CONTAINER" psql -U rag_user -d ieum_db -v ON_ERROR_STOP=1 < init.sql
+
+      - name: Run RAG tests
+        env:
+          DATABASE_URL: postgresql://rag_user:rag_password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ieum_db
+          ROUTE_MODE: general
+          AUTH_MODE: dev_bypass
+          EMBEDDING_MODE: mock
+          EMBEDDING_DIM: '4'
+          LLM_MODE: mock
+          AWS_TOOLS_MODE: mock
+        run: python -m pytest -q
+
+      - name: Build the RAG Docker image
+        run: docker build --file Dockerfile --tag ieum-rag:ci .
