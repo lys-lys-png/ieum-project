@@ -2,6 +2,9 @@
 from typing import Literal
 from uuid import UUID
 
+from datetime import datetime
+from pydantic import AwareDatetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # 문서 보안 등급 정의
@@ -38,11 +41,107 @@ class Question(BaseModel):
 
 class Source(BaseModel):
     model_config = ConfigDict(strict=True)
-    doc_id: str = Field(min_length=1, max_length=256)
-    version: int = Field(ge=1)
-    page: int = Field(ge=1)
-    chunk_id: str = Field(min_length=1, max_length=512)
 
+    doc_id: str = Field(
+        min_length=1,
+        max_length=256,
+        pattern=r"^[A-Za-z0-9._:-]+$"
+    )
+
+    version: int = Field(ge=1)
+
+    page: int = Field(ge=1)
+
+    chunk_id: str = Field(
+        min_length=1,
+        max_length=512,
+        pattern=r"^[A-Za-z0-9._:-]+$"
+    )
+
+# AWS 조회 도구별 반환 허용 필드
+COUNTS = {
+    "ec2_status": (
+        "instance_count",
+        "running_count",
+    ),
+    "ecs_status": (
+        "active_clusters",
+    ),
+    "rds_status": (
+        "db_count",
+    ),
+    "cw_alarms": (
+        "alarm_count",
+    ),
+}
+
+
+class OpsSummary(BaseModel):
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+    )
+
+    tool: Literal[
+        "ec2_status",
+        "ecs_status",
+        "rds_status",
+        "cw_alarms",
+    ]
+
+    region: str = Field(
+        pattern=r"^[a-z]{2}-[a-z]+-[0-9]+$",
+        max_length=32,
+    )
+
+    observed_at: AwareDatetime
+
+    status: Literal["ok", "unknown", "error"]
+
+    data: dict[str, int | bool] | None
+
+    @classmethod
+    def project(cls, row):
+        tool = row["tool"]
+        status = row["status"]
+
+        data = None
+        raw = row.get("data")
+
+        # 기존 D의 Mock 응답 호환
+        if (
+            status == "ok"
+            and isinstance(raw, dict)
+            and raw.get("mock") is True
+            and raw.get("healthy") is True
+        ):
+            data = {
+                "mock": True,
+                "healthy": True,
+            }
+
+        # 실제 AWS 조회 결과
+        elif status == "ok":
+            data = {
+                key: raw[key]
+                for key in COUNTS[tool]
+            }
+
+            if any(
+                type(value) is not int or value < 0
+                for value in data.values()
+            ):
+                raise ValueError
+
+        return cls(
+            tool=tool,
+            region=row["region"],
+            status=status,
+            observed_at=datetime.fromisoformat(
+                row["observed_at"]
+            ),
+            data=data,
+        )
 
 class Answer(BaseModel):
     model_config = ConfigDict(strict=True)

@@ -4,8 +4,14 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from .dlp import mask
-from .schemas import Answer, Document, Registration
+from .dlp import mask, protect_answer, sensitive
+
+from .schemas import (
+    Answer,
+    Document,
+    Registration,
+    OpsSummary,
+)
 
 
 class Downstream:
@@ -89,7 +95,32 @@ class Downstream:
                         headers={"X-Request-ID": rid}, json=body)
         if ans.ops_evidence and not q.include_ops:
             raise HTTPException(403, "OPS_NOT_ALLOWED")
-        ans.answer = mask(ans.answer)
+
+        # 문서 출처 민감정보 검사 추가
+        for source in ans.sources:
+            if sensitive(source.doc_id) or sensitive(source.chunk_id):
+                raise HTTPException(502, "D_UNSAFE_RESPONSE")
+
+        try:
+            # AI 응답 인증정보 검사 및 개인정보 마스킹
+            ans.answer = protect_answer(
+                ans.answer,
+                ans.ops_evidence,
+            )
+
+            # AWS 운영 근거 허용 필드만 추출
+            ans.ops_evidence = [
+                OpsSummary.project(row).model_dump(
+                    mode="json"
+                )
+                for row in ans.ops_evidence
+            ]
+
+        except (KeyError, ValueError, TypeError, OverflowError):
+            raise HTTPException(
+                502, "D_INVALID_RESPONSE"
+            ) from None
+
         ans.request_id = rid
         return ans
 

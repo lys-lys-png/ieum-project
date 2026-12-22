@@ -1,6 +1,7 @@
 """Streamlit OIDC와 세션 처리. 사용자 권한은 Gateway가 판정한다."""
 
 import streamlit as st
+from streamlit.errors import StreamlitAuthError, StreamlitSecretNotFoundError
 
 
 def logout():
@@ -18,11 +19,17 @@ def require_relogin():
 
 
 def require_login():
-    if not st.user.is_logged_in:
+    if getattr(st.user, "is_logged_in", False) is not True:
         st.session_state.clear()
         st.title("IEUM")
-        if st.button("로그인"):
-            st.login()
+        try:
+            configured = "auth" in st.secrets
+            if configured and st.button("로그인"):
+                st.login()
+        except (StreamlitSecretNotFoundError, StreamlitAuthError):
+            configured = False
+        if not configured:
+            st.error("Streamlit 인증 설정을 확인하세요. 배포용 secrets.toml에 [auth] 설정이 필요합니다.")
         st.stop()
     if "access" not in st.user.tokens:
         st.session_state.clear()

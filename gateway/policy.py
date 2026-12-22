@@ -2,7 +2,7 @@ from hashlib import sha256
 
 from fastapi import HTTPException
 
-from .dlp import sensitive
+from .dlp import reject_credentials, sensitive
 
 
 def allowed(user, permission):
@@ -32,14 +32,29 @@ def manage(u, dept, grade, permission):
 
 
 def classify(q, settings):
-    if any(sensitive(t) for t in [q.question, *q.history, q.attachment]):
+
+    # 인증정보가 포함된 요청은 권한과 관계없이 차단
+    for text in (q.question, *q.history, q.attachment):
+        reject_credentials(text)
+
+    # 기존 민감정보 검사
+    if any(sensitive(t) for t in [
+        q.question, *q.history, q.attachment
+    ]):
         return "internal", "confidential"
-    # Every part sent externally must have explicit approval.
+
+    # 기존 외부 반출 승인 검사
     parts = [q.question, *q.history]
+
     if q.attachment:
         parts.append(q.attachment)
-    if all(sha256(part.encode()).hexdigest() in settings.questions for part in parts):
+
+    if all(
+        sha256(part.encode()).hexdigest() in settings.questions
+        for part in parts
+    ):
         return "external", "general"
+
     return "internal", "unclassified"
 
 

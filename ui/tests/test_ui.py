@@ -6,7 +6,29 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import streamlit as st
+from streamlit import config
+from streamlit.runtime.secrets import Secrets
 from streamlit.testing.v1 import AppTest
+
+
+def test_login_without_user_cookie_or_secrets_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("GATEWAY_URL", "https://gateway.invalid")
+    monkeypatch.setattr(
+        httpx, "request", lambda *args, **kwargs: httpx.Response(200, json={"mode": "live"})
+    )
+    secret_paths = config.get_option("secrets.files")
+    monkeypatch.setattr(st, "secrets", Secrets())
+    config.set_option("secrets.files", [str(tmp_path / "secrets.toml")])
+    try:
+        root = Path(__file__).resolve().parents[1]
+        app = AppTest.from_file(str(root / "entrypoint/streamlit_app.py"))
+        app.user.clear()
+        app.run()
+        assert not app.exception
+        assert "secrets.toml" in app.error[0].value
+        assert not app.button
+    finally:
+        config.set_option("secrets.files", secret_paths)
 
 
 @pytest.mark.parametrize(
@@ -64,6 +86,7 @@ def test_ui_session(monkeypatch, gateway_url, http_host):
     monkeypatch.setattr(httpx, "request", response)
     root = Path(__file__).resolve().parents[1]
     app = AppTest.from_file(str(root / "entrypoint/streamlit_app.py"))
+    app.secrets["auth"] = {"cookie_secret": "test-cookie-secret"}
 
     def run():
         app.run(timeout=8)

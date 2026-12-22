@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: app
+spec:
+  template:
+    spec:
+      containers:
+        - name: ui
+          envFrom:
+            - secretRef:
+                name: ieum-ui-oidc

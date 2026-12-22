@@ -7,6 +7,7 @@
 !ui/auth.py
 !ui/api_client.py
 !ui/shell.py
+!ui/start.py
 !ui/pages/admin_documents.py
 !ui/pages/chat.py
 !ui/entrypoint/streamlit_app.py

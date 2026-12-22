@@ -4,13 +4,28 @@ import pytest
 
 
 def test_ops_and_tracking(env):
-    env.patch = {"ops_evidence": [{"status": "ok"}]}
+    evidence = {
+        "tool": "cw_alarms",
+        "region": "ap-northeast-2",
+        "observed_at": "2026-12-22T08:00:00Z",
+        "status": "ok",
+    }
+    env.patch = {"ops_evidence": [{
+        **evidence,
+        "resource_id": "internal-alarm-group",
+        "unit": "count",
+        "data": {"alarm_count": 1, "alarm_names": ["internal-alarm-name"]},
+    }]}
     r = ask(env, QUESTION, include_ops=True, top_k=20)
     assert r.status_code == 200
     assert r.headers["X-Request-ID"] == env.rid == r.json()["request_id"]
+    assert r.json()["ops_evidence"] == [{**evidence, "data": {"alarm_count": 1}}]
     assert env.body["top_k"] == 20
     assert env.client.post("/chat", headers=env.headers("employee"),
         json={"question": QUESTION, "include_ops": True}).status_code == 403
+
+    env.patch = {"ops_evidence": [{"status": "ok"}]}
+    assert ask(env, QUESTION, include_ops=True).status_code == 502
 
 
 def test_limits(env):
