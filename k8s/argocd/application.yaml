@@ -20,7 +20,7 @@ spec:
   source:
     repoURL: https://github.com/lys-lys-png/ieum-project.git
     targetRevision: role/b-onprem-gpu
-    path: k8s/overlays/cpu
+    path: k8s/overlays/cpu-smoke
   destination:
     server: https://kubernetes.default.svc
     namespace: app
