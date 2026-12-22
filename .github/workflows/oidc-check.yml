@@ -1,0 +1,44 @@
+name: A branch AWS OIDC check
+
+on:
+  push:
+    branches:
+      - role/a-cloud-dr
+    paths:
+      - .github/workflows/oidc-check.yml
+
+permissions: {}
+
+jobs:
+  check-oidc:
+    if: ${{ github.repository == 'lys-lys-png/ieum-project' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Assume the AWS role with OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: arn:aws:iam::873716896707:role/ieum-seoul-github-actions-role
+          role-session-name: ieum-oidc-check-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":"*","Resource":"*"}]}
+
+      - name: Verify the assumed AWS role
+        shell: bash
+        run: |
+          caller_arn=$(aws sts get-caller-identity --query Arn --output text --no-cli-pager)
+          case "$caller_arn" in
+            arn:aws:sts::*:assumed-role/ieum-seoul-github-actions-role/ieum-oidc-check-"${GITHUB_RUN_ID}")
+              printf '%s\n' 'AWS OIDC role assumption verified.'
+              ;;
+            *)
+              printf '%s\n' 'Unexpected AWS caller identity.' >&2
+              exit 1
+              ;;
+          esac
