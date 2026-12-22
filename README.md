@@ -66,3 +66,5 @@ docker image inspect "$image" --format '{{.Id}}'
 ```
 - B K8s(`k8s/base/apps/rag.yaml`): 포트 `8000`, `startupProbe: /health`, `readinessProbe: /ready`, Secret `rag-runtime`
 - E 실데이터 E5 규격: `intfloat/multilingual-e5-small` (revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, 384차원, L2 정규화, `query: ` 접두어, `cosine` `<=>`)
+
+- 확정 도메인: `4ieum.cloud` (내부 ALB: `https://api.4ieum.cloud` -> D 포트 `8000`, 헬스체크 `GET /health`)
