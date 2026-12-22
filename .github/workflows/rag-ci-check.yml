@@ -10,11 +10,18 @@ on:
 permissions:
   contents: read
 
+env:
+  RAG_SOURCE_REF: b754d0c62e298a3b1f2198a0ad9cab8dbdb081bd # role/d-ai-rag
+  RAG_LOCAL_IMAGE: ieum-rag:ci
+
 jobs:
   rag-ci:
     if: ${{ github.repository == 'lys-lys-png/ieum-project' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      image-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      image-id: ${{ steps.save.outputs.image-id }}
 
     services:
       postgres:
@@ -35,7 +42,7 @@ jobs:
       - name: Check out the RAG source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: b754d0c62e298a3b1f2198a0ad9cab8dbdb081bd # role/d-ai-rag
+          ref: ${{ env.RAG_SOURCE_REF }}
           persist-credentials: false
 
       - name: Set up Python 3.12
@@ -63,4 +70,103 @@ jobs:
         run: python -m pytest -q
 
       - name: Build the RAG Docker image
-        run: docker build --file Dockerfile --tag ieum-rag:ci .
+        run: |
+          docker build --file Dockerfile \
+            --label "org.opencontainers.image.revision=$RAG_SOURCE_REF" \
+            --tag "$RAG_LOCAL_IMAGE" .
+
+      - name: Scan for high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          scan-type: image
+          image-ref: ${{ env.RAG_LOCAL_IMAGE }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          cache: 'false'
+
+      - name: Save the scanned image
+        if: ${{ endsWith(github.event.head_commit.message, '[publish-rag]') }}
+        id: save
+        run: |
+          image_id=$(docker image inspect --format '{{.Id}}' "$RAG_LOCAL_IMAGE")
+          printf 'image-id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+          docker image save "$RAG_LOCAL_IMAGE" | gzip -1 > "$RUNNER_TEMP/ieum-rag.tar.gz"
+
+      - name: Transfer the scanned image
+        if: ${{ endsWith(github.event.head_commit.message, '[publish-rag]') }}
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ieum-rag-image
+          path: ${{ runner.temp }}/ieum-rag.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish-rag:
+    needs: rag-ci
+    if: ${{ needs.rag-ci.outputs.image-artifact-id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    env:
+      AWS_REGION: ap-northeast-2
+      ECR_REGISTRY: 873716896707.dkr.ecr.ap-northeast-2.amazonaws.com
+      ECR_REPOSITORY: ieum-seoul-rag-api
+
+    steps:
+      - name: Download the scanned image
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.rag-ci.outputs.image-artifact-id }}
+          path: ${{ runner.temp }}/rag-image
+
+      - name: Load and verify the scanned image
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.rag-ci.outputs.image-id }}
+        run: |
+          docker image load --input "$RUNNER_TEMP/rag-image/ieum-rag.tar.gz"
+          image_id=$(docker image inspect --format '{{.Id}}' "$RAG_LOCAL_IMAGE")
+          test -n "$EXPECTED_IMAGE_ID" && test "$image_id" = "$EXPECTED_IMAGE_ID"
+
+      - name: Assume the RAG image publishing role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::873716896707:role/ieum-seoul-github-actions-role
+          role-session-name: ieum-rag-publish-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          allowed-account-ids: '873716896707'
+          inline-session-policy: >-
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {"Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*"},
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload",
+                    "ecr:UploadLayerPart", "ecr:CompleteLayerUpload",
+                    "ecr:PutImage", "ecr:BatchGetImage"
+                  ],
+                  "Resource": "arn:aws:ecr:ap-northeast-2:873716896707:repository/ieum-seoul-rag-api"
+                }
+              ]
+            }
+
+      - name: Push the scanned RAG image
+        shell: bash
+        run: |
+          tag="${RAG_SOURCE_REF}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image_uri="$ECR_REGISTRY/$ECR_REPOSITORY:$tag"
+          aws ecr get-login-password --region "$AWS_REGION" |
+            docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          docker image tag "$RAG_LOCAL_IMAGE" "$image_uri"
+          docker image push "$image_uri"
+          printf '### Published RAG image\n\n`%s`\n' "$image_uri" >> "$GITHUB_STEP_SUMMARY"
