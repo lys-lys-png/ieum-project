@@ -1,12 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
+from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from app.auth import authorize, resolve_target
 from app.schemas import Error, Lookup, Observation, Point
 from collectors import cloudwatch, resources
+from collectors.errors import ACCESS_DENIED_CODES
 
 
 class DiagnosisRequest(Lookup):
@@ -95,6 +97,20 @@ def assess(kind, row, metric, symptom):
 
 
 def install(app: FastAPI, aws, errors):
+    def unknown_from_aws(q, exc, source, evidence=()):
+        if exc.response["Error"]["Code"] not in ACCESS_DENIED_CODES:
+            raise exc
+        return Diagnosis(
+            region=q.region,
+            resource_id=q.resource_id,
+            observed_at=datetime.now(UTC),
+            is_mock=False,
+            status="unknown",
+            evidence=[*evidence, Evidence(source=source, state="access_denied")],
+            candidates=[],
+            recommended_checks=["운영 API 실행 역할의 AWS 읽기 권한 확인"],
+        )
+
     def run(q, request, allowed, symptom=None):
         target = resolve_target(request, allowed, q.region, q.resource_id)
         kind = target.service.lower()
@@ -105,11 +121,14 @@ def install(app: FastAPI, aws, errors):
         ):
             raise HTTPException(422, "SYMPTOM_NOT_SUPPORTED")
         mock = app.state.mode == "stub"
-        row = (
-            resources.SAMPLES[kind]
-            if mock
-            else resources.READERS[kind](aws(kind, q.region), target.dimensions)
-        )
+        try:
+            row = (
+                resources.SAMPLES[kind]
+                if mock
+                else resources.READERS[kind](aws(kind, q.region), target.dimensions)
+            )
+        except ClientError as exc:
+            return unknown_from_aws(q, exc, kind)
         if row is None:
             raise HTTPException(404, "NOT_FOUND")
         now = datetime.now(UTC)
@@ -141,13 +160,16 @@ def install(app: FastAPI, aws, errors):
                     points=points,
                 )
             else:
-                metric = cloudwatch.collect(
-                    aws("cloudwatch", q.region),
-                    {q.resource_id: (q.region, target.service, target.dimensions)},
-                    q.resource_id,
-                    name,
-                    now,
-                )
+                try:
+                    metric = cloudwatch.collect(
+                        aws("cloudwatch", q.region),
+                        {q.resource_id: (q.region, target.service, target.dimensions)},
+                        q.resource_id,
+                        name,
+                        now,
+                    )
+                except ClientError as exc:
+                    return unknown_from_aws(q, exc, "cloudwatch", evidence)
             evidence.append(
                 Evidence(
                     source="cloudwatch",

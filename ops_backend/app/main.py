@@ -13,6 +13,7 @@ from app import config
 from app.auth import resolve
 from app.schemas import Error, Lookup, Metric, MetricQuery, Resource
 from collectors import cloudwatch, resources
+from collectors.errors import ACCESS_DENIED_CODES
 from app.diagnosis import install
 
 app = FastAPI(title="IEUM Operations", version="0.1.0")
@@ -40,7 +41,7 @@ def aws(service, region):
 @app.exception_handler(ClientError)
 def upstream(request: Request, exc: ClientError):
     code = exc.response["Error"]["Code"]
-    if code in {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation"}:
+    if code in ACCESS_DENIED_CODES:
         status, reason = 403, "AWS_ACCESS_DENIED"
     elif code in {"Throttling", "ThrottlingException", "RequestLimitExceeded"}:
         status, reason = 429, "AWS_THROTTLED"

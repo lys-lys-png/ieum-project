@@ -1,0 +1,22 @@
+{
+  "rag": {
+    "region": "ap-northeast-2",
+    "service": "ECS",
+    "dimensions": {"ClusterName": "ieum-seoul-ecs-cluster", "ServiceName": "ieum-seoul-rag-service"}
+  },
+  "document-api": {
+    "region": "ap-northeast-2",
+    "service": "ECS",
+    "dimensions": {"ClusterName": "ieum-seoul-ecs-cluster", "ServiceName": "ieum-seoul-document-api-service"}
+  },
+  "document-worker": {
+    "region": "ap-northeast-2",
+    "service": "ECS",
+    "dimensions": {"ClusterName": "ieum-seoul-ecs-cluster", "ServiceName": "ieum-seoul-document-worker-service"}
+  },
+  "postgres": {
+    "region": "ap-northeast-2",
+    "service": "RDS",
+    "dimensions": {"DBInstanceIdentifier": "ieum-seoul-postgres"}
+  }
+}
