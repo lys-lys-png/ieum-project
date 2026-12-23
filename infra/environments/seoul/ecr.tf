@@ -1,11 +1,11 @@
 resource "aws_ecr_repository" "services" {
   for_each = toset(["rag-api", "document-api", "document-worker"])
 
-  name     = "${var.project_name}-${var.environment}-${each.key}"
+  name = "${var.project_name}-${var.environment}-${each.key}"
 
 
-  tags     = {
-    Name  = "${var.project_name}-${var.environment}-${each.key}"
+  tags = {
+    Name = "${var.project_name}-${var.environment}-${each.key}"
   }
 }
 
@@ -21,7 +21,7 @@ resource "aws_ecr_lifecycle_policy" "services" {
         description  = "Keep the 5 newest untagged images"
 
         selection = {
-          tagStatus  = "untagged"
+          tagStatus   = "untagged"
           countType   = "imageCountMoreThan"
           countNumber = 5
         }

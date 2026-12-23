@@ -13,22 +13,22 @@ variable "environment" {
   description = "Deployment Environment"
 }
 
-variable  "vpc_cidr" {
+variable "vpc_cidr" {
   type        = string
   description = "VPC CIDR Block"
 }
 
-variable  "az_a" {
+variable "az_a" {
   type        = string
   description = "Availability Zone A"
 }
 
-variable  "az_c" {
+variable "az_c" {
   type        = string
   description = "Availability Zone C"
 }
 
-variable  "office_cidr" {
+variable "office_cidr" {
   type        = string
   description = "Office Network CIDR"
 }
@@ -61,4 +61,17 @@ variable "document_image_uri" {
 variable "worker_image_uri" {
   type        = string
   description = "Document Worker ECR image URI including its tag or digest"
-} 
+}
+
+variable "github_oidc_subject" {
+  type        = string
+  description = "Allowed GitHub OIDC subject"
+}
+
+variable "rag_gateway_jwks_url" {
+  type = string
+}
+
+variable "rag_database_secret_arn" {
+  type = string
+}

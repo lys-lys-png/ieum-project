@@ -1,7 +1,6 @@
-# 서울 리전 Terraform — A 담당 임시 테스트용
+# 서울 리전 Terraform
 
-- 2026-12-21 공유된 project.zip 기준의 작성 중인 Terraform 소스 스냅샷.
-- 최종 통합본이나 검증·배포 완료본이 아님.
-- Bedrock 모델 및 ECR 이미지 URI 등 연동 설정 미확정.
-- 실제 terraform.tfvars, state, 키·토큰·비밀번호 등은 커밋하지 않음.
-- terraform fmt/init/validate/plan 및 팀 승인 전에는 AWS apply/destroy를 실행하지 않음.
+- 2026-12-23 A 담당 작업본을 반영했습니다. VPC, 내부 ALB, RDS, S3, SQS, Cognito, ECR, ECS 및 IAM 구성을 포함합니다.
+- 12/22 서울 기본 인프라 39개를 생성해 확인하고 검증용 리소스를 철거했습니다. ECS 서비스 기동과 앱 연동은 후속 검증 범위입니다.
+- `terraform fmt -check`와 `terraform validate`를 통과했습니다. 실제 배포에는 서비스 이미지 URI, Gateway JWKS URL, RAG DB Secret ARN, Bedrock 모델 ARN을 포함한 환경별 입력값이 필요합니다.
+- 실제 `terraform.tfvars`, Terraform 상태 파일, 키·토큰·비밀번호는 커밋하지 않습니다.

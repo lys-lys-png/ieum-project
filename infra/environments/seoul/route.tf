@@ -1,6 +1,6 @@
 resource "aws_route_table" "public" {
-  vpc_id       = aws_vpc.main.id
-  
+  vpc_id = aws_vpc.main.id
+
   route {
     cidr_block = "0.0.0.0/0"
     gateway_id = aws_internet_gateway.igw.id
@@ -12,20 +12,20 @@ resource "aws_route_table" "public" {
 }
 
 resource "aws_route_table_association" "pub_a" {
-  subnet_id       = aws_subnet.pub_a.id
-  route_table_id  = aws_route_table.public.id
+  subnet_id      = aws_subnet.pub_a.id
+  route_table_id = aws_route_table.public.id
 }
 
 resource "aws_route_table_association" "pub_c" {
-  subnet_id       = aws_subnet.pub_c.id
-  route_table_id  = aws_route_table.public.id
+  subnet_id      = aws_subnet.pub_c.id
+  route_table_id = aws_route_table.public.id
 }
 
 resource "aws_route_table" "private" {
-  vpc_id       = aws_vpc.main.id
-  
+  vpc_id = aws_vpc.main.id
+
   route {
-    cidr_block = "0.0.0.0/0"
+    cidr_block     = "0.0.0.0/0"
     nat_gateway_id = aws_nat_gateway.nat.id
   }
 
@@ -35,29 +35,29 @@ resource "aws_route_table" "private" {
 }
 
 resource "aws_route_table_association" "app_a" {
-  subnet_id        = aws_subnet.app_a.id
-  route_table_id   = aws_route_table.private.id
+  subnet_id      = aws_subnet.app_a.id
+  route_table_id = aws_route_table.private.id
 }
 
 resource "aws_route_table_association" "app_c" {
-  subnet_id        = aws_subnet.app_c.id
-  route_table_id   = aws_route_table.private.id
+  subnet_id      = aws_subnet.app_c.id
+  route_table_id = aws_route_table.private.id
 }
 
 resource "aws_route_table" "db" {
-  vpc_id       = aws_vpc.main.id
-  
+  vpc_id = aws_vpc.main.id
+
   tags = {
     Name = "${var.project_name}-${var.environment}-db-rt"
   }
 }
 
 resource "aws_route_table_association" "db_a" {
-  subnet_id       = aws_subnet.db_a.id
-  route_table_id  = aws_route_table.db.id
+  subnet_id      = aws_subnet.db_a.id
+  route_table_id = aws_route_table.db.id
 }
 
 resource "aws_route_table_association" "db_c" {
-  subnet_id       = aws_subnet.db_c.id
-  route_table_id  = aws_route_table.db.id
+  subnet_id      = aws_subnet.db_c.id
+  route_table_id = aws_route_table.db.id
 }

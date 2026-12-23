@@ -3,9 +3,9 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_cloudwatch_log_group" "ecs" {
-  for_each = toset(["rag-api", "document-api", "document-worker" ])
+  for_each = toset(["rag-api", "document-api", "document-worker"])
 
-  name = "/ecs/${var.project_name}-${var.environment}/${each.key}"
+  name              = "/ecs/${var.project_name}-${var.environment}/${each.key}"
   retention_in_days = 7
 }
 
@@ -16,8 +16,8 @@ resource "aws_ecs_task_definition" "rag" {
   cpu                      = "512"
   memory                   = "1024"
 
-  execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn            = aws_iam_role.rag_task.arn
+  execution_role_arn = aws_iam_role.ecs_execution.arn
+  task_role_arn      = aws_iam_role.rag_task.arn
 
   container_definitions = jsonencode([
     {
@@ -31,12 +31,46 @@ resource "aws_ecs_task_definition" "rag" {
           protocol      = "tcp"
         }
       ]
+      environment = [
+        for name, value in {
+          APP_NAME                 = "IEUM AI"
+          ROUTE_MODE               = "general"
+          AUTH_MODE                = "jwt"
+          INTERNAL_JWT_ALGORITHM   = "RS256"
+          INTERNAL_JWT_ISSUER      = "urn:ieum:gateway"
+          INTERNAL_JWT_AUDIENCE    = "D"
+          INTERNAL_JWT_JWKS_URL    = var.rag_gateway_jwks_url
+          STARTUP_VERIFY_EMBEDDING = "true"
 
+          EMBEDDING_MODE            = "bedrock"
+          EMBEDDING_MODEL_ID        = "amazon.titan-embed-text-v2:0"
+          EMBEDDING_DIM             = "1024"
+          EMBEDDING_QUERY_PREFIX    = "none"
+          EMBEDDING_DISTANCE_METRIC = "cosine"
+
+          LLM_MODE             = "bedrock"
+          BEDROCK_MODEL_ID     = "global.anthropic.claude-haiku-5-5"
+          LLM_MAX_TOKENS       = "512"
+          LLM_TIMEOUT_SEC      = "15.0"
+          MAX_PROMPT_CHARS     = "3200"
+          AWS_TOOLS_MODE       = "live"
+          AWS_ALLOWED_REGION   = var.aws_region
+          MIN_SIMILARITY_SCORE = "0.86"
+          TOP_K                = "5"
+        } : { name = name, value = value }
+      ]
+
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = var.rag_database_secret_arn
+        }
+      ]
       logConfiguration = {
         logDriver = "awslogs"
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ecs["rag-api"].name
-          "awslogs-region"        = var.region 
+          "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "ecs"
         }
       }
@@ -54,8 +88,8 @@ resource "aws_ecs_service" "rag" {
   launch_type = "FARGATE"
 
   network_configuration {
-    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
-    security_groups = [aws_security_group.rag.id]
+    subnets          = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups  = [aws_security_group.rag.id]
     assign_public_ip = false
   }
 
@@ -65,7 +99,10 @@ resource "aws_ecs_service" "rag" {
     container_port   = 8000
   }
 
-  depends_on = [aws_lb_listener_rule.rag]
+  depends_on = [
+    aws_lb_listener_rule.rag,
+    aws_iam_role_policy.ecs_execution_rag_secret,
+  ]
 }
 
 resource "aws_ecs_task_definition" "document_api" {
@@ -75,8 +112,8 @@ resource "aws_ecs_task_definition" "document_api" {
   cpu                      = "512"
   memory                   = "1024"
 
-  execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn            = aws_iam_role.document_task.arn
+  execution_role_arn = aws_iam_role.ecs_execution.arn
+  task_role_arn      = aws_iam_role.document_task.arn
 
   container_definitions = jsonencode([
     {
@@ -93,10 +130,10 @@ resource "aws_ecs_task_definition" "document_api" {
 
       logConfiguration = {
         logDriver = "awslogs"
-        
+
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ecs["document-api"].name
-          "awslogs-region"        = var.region 
+          "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "ecs"
         }
       }
@@ -113,8 +150,8 @@ resource "aws_ecs_service" "document_api" {
   launch_type = "FARGATE"
 
   network_configuration {
-    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
-    security_groups = [aws_security_group.document_api.id]
+    subnets          = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups  = [aws_security_group.document.id]
     assign_public_ip = false
   }
 
@@ -127,7 +164,7 @@ resource "aws_ecs_service" "document_api" {
   depends_on = [
     aws_lb_listener_rule.document,
     aws_lb_listener_rule.jobs,
-    ]
+  ]
 }
 
 resource "aws_ecs_task_definition" "document_worker" {
@@ -137,8 +174,8 @@ resource "aws_ecs_task_definition" "document_worker" {
   cpu                      = "512"
   memory                   = "1024"
 
-  execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn            = aws_iam_role.worker_task.arn
+  execution_role_arn = aws_iam_role.ecs_execution.arn
+  task_role_arn      = aws_iam_role.worker_task.arn
 
   container_definitions = jsonencode([
     {
@@ -150,10 +187,10 @@ resource "aws_ecs_task_definition" "document_worker" {
       logConfiguration = {
         logDriver = "awslogs"
 
-        
+
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ecs["document-worker"].name
-          "awslogs-region"        = var.aws_region 
+          "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "ecs"
         }
       }
@@ -170,8 +207,8 @@ resource "aws_ecs_service" "document_worker" {
   launch_type = "FARGATE"
 
   network_configuration {
-    subnets         = [aws_subnet.app_a.id, aws_subnet.app_c.id]
-    security_groups = [aws_security_group.worker.id]
+    subnets          = [aws_subnet.app_a.id, aws_subnet.app_c.id]
+    security_groups  = [aws_security_group.worker.id]
     assign_public_ip = false
   }
 }

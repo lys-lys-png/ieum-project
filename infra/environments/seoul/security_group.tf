@@ -6,16 +6,16 @@ resource "aws_security_group" "alb" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks  = [var.office_cidr]
+    cidr_blocks = [var.office_cidr]
   }
 
   egress {
-    from_port   = 8000
-    to_port     = 8000
-    protocol    = "tcp"
-    cidr_blocks  = [
-        aws_subnet.app_a.cidr_block,
-        aws_subnet.app_c.cidr_block
+    from_port = 8000
+    to_port   = 8000
+    protocol  = "tcp"
+    cidr_blocks = [
+      aws_subnet.app_a.cidr_block,
+      aws_subnet.app_c.cidr_block
     ]
   }
 
@@ -26,19 +26,19 @@ resource "aws_security_group" "alb" {
 
 resource "aws_security_group" "rag" {
   name   = "${var.project_name}-${var.environment}-rag-sg"
-  vpc_id = aws_vpc.main.id 
+  vpc_id = aws_vpc.main.id
 
   ingress {
-    from_port  = 8000
-    to_port    = 8000
-    protocol   = "tcp"
+    from_port       = 8000
+    to_port         = 8000
+    protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
 
   egress {
-    from_port  = 0
-    to_port    = 0
-    protocol   = "-1"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -49,19 +49,19 @@ resource "aws_security_group" "rag" {
 
 resource "aws_security_group" "document" {
   name   = "${var.project_name}-${var.environment}-document-sg"
-  vpc_id = aws_vpc.main.id 
+  vpc_id = aws_vpc.main.id
 
   ingress {
-    from_port  = 8000
-    to_port    = 8000
-    protocol   = "tcp"
+    from_port       = 8000
+    to_port         = 8000
+    protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
 
   egress {
-    from_port  = 0
-    to_port    = 0
-    protocol   = "-1"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -72,12 +72,12 @@ resource "aws_security_group" "document" {
 
 resource "aws_security_group" "worker" {
   name   = "${var.project_name}-${var.environment}-worker-sg"
-  vpc_id = aws_vpc.main.id 
+  vpc_id = aws_vpc.main.id
 
   egress {
-    from_port  = 0
-    to_port    = 0
-    protocol   = "-1"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -88,17 +88,17 @@ resource "aws_security_group" "worker" {
 
 resource "aws_security_group" "rds" {
   name   = "${var.project_name}-${var.environment}-rds-sg"
-  vpc_id = aws_vpc.main.id 
+  vpc_id = aws_vpc.main.id
 
   ingress {
-    from_port  = 5432
-    to_port    = 5432
-    protocol   = "tcp"
+    from_port = 5432
+    to_port   = 5432
+    protocol  = "tcp"
     security_groups = [
-        aws_security_group.rag.id,
-        aws_security_group.document.id,
-        aws_security_group.worker.id
-        ]
+      aws_security_group.rag.id,
+      aws_security_group.document.id,
+      aws_security_group.worker.id
+    ]
   }
 
   tags = {
