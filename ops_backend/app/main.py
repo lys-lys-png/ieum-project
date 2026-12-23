@@ -5,16 +5,26 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app import config
 from app.auth import resolve
 from app.schemas import Error, Lookup, Metric, MetricQuery, Resource
 from collectors import cloudwatch, resources
+from app.diagnosis import install
 
 app = FastAPI(title="IEUM Operations", version="0.1.0")
 app.state.mode, app.state.targets, app.state.keys = config.config()
 errors = {n: {"model": Error} for n in (401, 403, 404, 429, 502, 503)}
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    if request.url.path.rstrip("/") == "/v1/diagnostics":
+        return JSONResponse({"detail": "INVALID_REQUEST"}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 def aws(service, region):
@@ -129,3 +139,6 @@ def metrics(q: Annotated[MetricQuery, Query()], target=Depends(resolve)):
         )
     data["points"] = data["points"][: q.limit]
     return Metric(**data, is_mock=mock, observed_at=now)
+
+
+install(app, lambda service, region: aws(service, region), errors)
