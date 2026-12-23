@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and uncomment the settings after their values are confirmed.
+# The defaults in variable.tf are ap-northeast-1, ieum, and tokyo.
+
+# vpc_cidr = ""
+#
+# subnet_cidrs = {
+#   public_a = ""
+#   public_c = ""
+#   app_a    = ""
+#   app_c    = ""
+#   db_a     = ""
+#   db_c     = ""
+# }
+#
+# az_a = ""
+# az_c = ""
+#
+# office_cidr     = ""
+# certificate_arn = ""
+
+# Set this to the ARN of a PostgreSQL snapshot copied into Tokyo to restore it.
+# dr_snapshot_arn = null

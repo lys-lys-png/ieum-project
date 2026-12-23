@@ -29,5 +29,6 @@ resource "aws_db_instance" "postgres" {
   publicly_accessible    = false
   multi_az               = false
 
-  skip_final_snapshot = true
+  backup_retention_period = var.rds_backup_retention_days
+  skip_final_snapshot     = true
 }
