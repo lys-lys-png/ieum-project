@@ -8,6 +8,9 @@ spec:
     spec:
       containers:
         - name: ui
+          env:
+            - name: COGNITO_REDIRECT_URI
+              value: "https://4ieum.cloud/oauth2callback"
           envFrom:
             - secretRef:
                 name: ieum-ui-oidc
