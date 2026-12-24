@@ -157,6 +157,11 @@ class Registration(BaseModel):
     status: Literal["PENDING", "PROCESSING", "SUCCEEDED", "FAILED"]
 
 
+class UploadReceipt(Registration):
+    classification: Grade
+    external_approved: bool
+
+
 class Document(BaseModel):
     document_id: UUID
     version: int = Field(strict=True, ge=1)

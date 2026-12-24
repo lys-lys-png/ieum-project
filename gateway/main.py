@@ -1,5 +1,6 @@
 """IEUM Security Gateway. 시작 명령은 uvicorn gateway.main:production --factory."""
 
+from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .auth import Auth
 from .config import Settings
-from .document_routes import register_document_routes
+from .document_routes import database, register_document_routes
 from .policy import allowed, classify
 from .router import Downstream
 from .schemas import Question, User
@@ -56,6 +57,18 @@ def production():
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "security-gateway", "mode": settings.mode}
+
+    @app.get("/ready")
+    def ready():
+        # Local prerequisites only. Do not send documents or call AWS from a probe.
+        api.address("E", "internal")
+        services.check_document_auth()
+        if not Path(settings.document_db).is_absolute():
+            raise HTTPException(503, "DOCUMENT_STATE_UNAVAILABLE")
+        with database(settings.document_db) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE registrations SET endpoint=endpoint WHERE 0")
+        return {"status": "ok"}
 
     @app.get("/.well-known/jwks.json")
     def keys():

@@ -1,11 +1,12 @@
 """D/E가 실제로 받는 HTTP 요청."""
 
+from hashlib import sha256
+
 import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 from .dlp import mask, protect_answer, sensitive
-
 from .schemas import (
     Answer,
     DeletedDocument,
@@ -13,6 +14,7 @@ from .schemas import (
     Registration,
     OpsSummary,
 )
+from .service_auth import DOCUMENT_AUDIENCE
 
 
 class Downstream:
@@ -25,12 +27,13 @@ class Downstream:
             raise HTTPException(503, service + "_ROUTE_UNAVAILABLE")
         return url
 
-    def send(self, user, route, grade, service, method, path, model, headers=None, **options):
+    def send(self, user, route, grade, service, method, path, model,
+             headers=None, pdf_sha256=None, **options):
         if route == "external" and grade != "general":
             raise HTTPException(403, "ROUTE_DENIED")
         url = self.address(service, route)
-        aud = "D" if service == "D" else "document-api"
-        token = self.services.issue(user, route, grade, aud)
+        aud = "D" if service == "D" else DOCUMENT_AUDIENCE
+        token = self.services.issue(user, route, grade, aud, pdf_sha256=pdf_sha256)
         try:
             with httpx.Client(
                 timeout=self.cfg.timeout,
@@ -133,9 +136,14 @@ class Downstream:
         return ans
 
     def register(self, user, route, grade, content, key):
+        digest = sha256(content).hexdigest()
+        if route == "external" and digest not in self.cfg.pdfs:
+            raise HTTPException(403, "ROUTE_DENIED")
         return self.send(
             user, route, grade, "E", "POST", "/documents", Registration,
             headers={"Idempotency-Key": key} if key else {},
+            pdf_sha256=digest,
+            data={"external_approved": "true" if route == "external" else "false"},
             files={"file": ("document.pdf", content, "application/pdf")},
         )
 

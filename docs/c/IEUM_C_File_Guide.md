@@ -87,7 +87,7 @@ python -m pytest -q gateway/tests ui/tests
 | UI 기동 | `GATEWAY_URL`은 Gateway 기본 주소다. UI의 `REQUEST_TIMEOUT`은 미지정 시 10초를 기준으로 5초를 더한다. `ui/secrets.example.toml` 양식에 맞춘 실제 설정은 실행 사용자 홈의 `~/.streamlit/secrets.toml` 또는 UI 컨테이너의 `/app/.streamlit/secrets.toml`에 별도 제공한다. |
 | A/C 로그인 | 공개 주소는 `https://4ieum.cloud`, Streamlit 직접 처리 시 콜백은 `https://4ieum.cloud/oauth2callback`, 로그아웃 후 주소는 `https://4ieum.cloud/`다. App Client, 메타데이터, access token 노출 설정과 그룹명을 대조한다. 앱 세션 종료와 Cognito 측 로그아웃 연동은 각각 확인한다. |
 | D 연결 | `INTERNAL_RAG_URL`, `AWS_RAG_URL`은 기본 주소다. D에 C의 `/.well-known/jwks.json` 전체 주소를 알린다. D의 JWT 검증과 실제 접근 가능 여부는 공동 확인한다. |
-| E 연결 | `INTERNAL_DOCUMENT_URL`, `AWS_DOCUMENT_URL`은 기본 주소다. `E_JWT_AUDIENCE`는 E의 확인값을 사용한다. `JOB_HANDLE_KEY_FILE`은 같은 배포의 Gateway 인스턴스가 공유하는 별도 Fernet 키 파일 경로다. 등록 전 필요하다. |
+| E 연결 | `INTERNAL_DOCUMENT_URL`, `AWS_DOCUMENT_URL`은 기본 주소다. Gateway는 `DOCUMENT_STATE_DB` 영속 볼륨을 사용한다. `E_JWT_ALGORITHM` 전환 전에 [현재 연동 계약](../contract.md)을 확인한다. |
 | 반출 승인 | `APPROVED_QUESTIONS_FILE`, `APPROVED_PDFS_FILE`은 각각 질문 UTF-8 원문과 PDF 원본의 SHA-256 목록 경로다. 한 줄에 소문자 64자리 한 건을 넣는다. 미설정 시 해당 외부 승인 없음. 실습용 해시를 운영 승인으로 복사하지 않는다. |
 
 주소는 HTTPS 또는 루프백 HTTP를 허용한다. `/chat`, `/documents`는 코드가 붙인다. B의 내부 서비스가 일반 HTTP만 제공하면 배포 전에 통신 방식을 조율한다. 비밀키 파일은 컨테이너 실행 사용자 UID 10001이 읽을 수 있어야 한다. 파일 경로, 승인 목록, 초 단위, UID는 이 패키지의 구성 방식이다.

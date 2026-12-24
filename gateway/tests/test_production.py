@@ -100,6 +100,7 @@ def env(tmp_path, monkeypatch, keys):
         "REQUEST_TIMEOUT": "2",
         "SERVICE_KEY_FILE": str(key),
         "SERVICE_KID": "test-svc",
+        "E_JWT_ALGORITHM": "HS256",
         "E_JWT_SECRET_FILE": str(handle),
         "APPROVED_QUESTIONS_FILE": str(questions),
         "APPROVED_PDFS_FILE": str(pdfs),
@@ -225,7 +226,7 @@ def upload(e, grade="confidential", role="admin", department="IT", raw=None):
 def test_routes(env):
     c = env.client
     assert set(c.app.openapi()["paths"]) == {
-        "/health",
+        "/health", "/ready",
         "/.well-known/jwks.json",
         "/me",
         "/chat",
@@ -355,7 +356,10 @@ def test_denied_upload(env, params, status):
 )
 def test_registration_and_status(env, grade, route):
     r = upload(env, grade)
-    assert r.status_code == 202 and r.json() == dict(job_id=JOB, document_id=DOC, status="PENDING")
+    assert r.status_code == 202 and r.json() == dict(
+        job_id=JOB, document_id=DOC, status="PENDING",
+        classification=grade, external_approved=route == "external",
+    )
     path = "/jobs/" + JOB
     for kwargs in (dict(dept="HR"), dict(sub="other")):
         assert env.client.get(path, headers=env.headers(**kwargs)).status_code == 404

@@ -10,7 +10,7 @@ from fastapi import Depends, Form, Header, HTTPException, Query, UploadFile
 from .dlp import PDF_LIMIT, inspect_pdf
 from .policy import allowed, manage, pdf_route
 from .schemas import (
-    DeletedDocument, Document, DocumentPage, RegisteredDocument, Registration, User,
+    DeletedDocument, Document, DocumentPage, RegisteredDocument, Registration, UploadReceipt, User,
 )
 
 
@@ -43,7 +43,7 @@ def register_document_routes(app, current, api, settings):
         idempotency_key: Annotated[str | None, Header(
             pattern=r"^[a-zA-Z0-9._-]{1,128}$"
         )] = None,
-    ) -> Registration:
+    ) -> UploadReceipt:
         dept = u.department if department is None else department
         grade = classification.lower()
         manage(u, dept, grade, "document:upload")
@@ -60,7 +60,9 @@ def register_document_routes(app, current, api, settings):
             saved = db.execute("SELECT * FROM registrations WHERE job=?", record[:1]).fetchone()
             if saved != record:
                 raise HTTPException(502, "E_ID_MISMATCH")
-        return reg
+        return UploadReceipt(
+            **reg.model_dump(), classification=grade, external_approved=route == "external"
+        )
 
     def resolve(u, kind, uid, permission):
         if not allowed(u, permission):

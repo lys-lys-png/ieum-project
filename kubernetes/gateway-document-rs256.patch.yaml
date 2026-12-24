@@ -1,0 +1,27 @@
+# Apply only once both Document API targets verify the Gateway JWKS.
+# The overlay supplies the image, existing PVC, key mount and service URLs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  template:
+    spec:
+      containers:
+        - name: gateway
+          env:
+            - name: E_JWT_ALGORITHM
+              value: RS256
+            - name: E_JWT_SECRET_FILE
+              $patch: delete
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            timeoutSeconds: 6
+            periodSeconds: 10

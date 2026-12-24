@@ -8,6 +8,7 @@ if user["role"] != "admin":
     st.stop()
 st.title("문서 관리")
 st.caption("담당 부서 · " + user["department"])
+GRADES = {"unclassified": "미분류", "general": "일반", "confidential": "기밀"}
 
 
 def show_registrations():
@@ -28,9 +29,8 @@ def show_registrations():
     if not items:
         st.info("이 페이지에 표시할 등록 문서가 없습니다.")
         return
-    names = {"general": "일반", "confidential": "기밀", "unclassified": "미분류"}
     choices = {
-        item["document_id"]: names[item["classification"]] + " · " + item["document_id"]
+        item["document_id"]: GRADES[item["classification"]] + " · " + item["document_id"]
         for item in items
     }
     uid = st.selectbox("등록 문서", list(choices), index=None,
@@ -43,7 +43,7 @@ def show_registrations():
         st.error("문서 ID가 일치하지 않습니다.")
         return
     st.text(f"문서 상태 · {info['status']} · v{info['version']}")
-    st.warning("삭제하면 해당 문서가 검색 대상에서 제외됩니다.")
+    st.warning("삭제하면 이 문서가 검색에서 제외됩니다. 원본 PDF와 색인 정리는 별도 보관 정책을 따릅니다.")
     with st.form(f"delete:{user['user_id']}:{uid}:{info['version']}", clear_on_submit=True):
         confirmed = st.checkbox("선택한 문서 ID를 확인했으며 삭제에 동의합니다.")
         submitted = st.form_submit_button("문서 삭제")
@@ -71,7 +71,8 @@ if st.toggle("내 등록 문서 목록 및 삭제", key="show_documents"):
     st.stop()
 
 file = st.file_uploader("PDF 선택 · 최대 10 MiB", type=["pdf"], key="pdf_upload")
-grade = st.radio("등급 요청", ["general", "confidential", "unclassified"])
+grade = st.radio("등급 요청", list(GRADES), format_func=GRADES.get)
+st.caption("일반을 선택해도 보안 검사를 통과하고 사전 승인된 PDF만 외부에서 처리합니다.")
 if st.button("문서 등록", disabled=file is None):
     st.session_state.pop("job", None)
     upload = (file.file_id, grade)
@@ -85,10 +86,13 @@ if st.button("문서 등록", disabled=file is None):
         data={"classification": grade},
         files={"file": ("document.pdf", file.getvalue(), "application/pdf")},
     )
-    st.session_state.job_grade = grade
+    st.session_state.job_grade = st.session_state.job.get("classification", grade)
     st.session_state.document_page = 0
 if job := st.session_state.get("job"):
     st.text("문서 ID · " + job["document_id"])
+    if "external_approved" in job and "classification" in job:
+        route = "외부 처리 승인" if job["external_approved"] else "내부 처리"
+        st.caption(f"최종 등급 · {GRADES[job['classification']]}  |  {route}")
     st.button("처리 상태 새로고침")
     info = call("GET", "/jobs/" + job["job_id"])
     st.text("작업 상태 · " + info["status"])
