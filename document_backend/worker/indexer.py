@@ -1,6 +1,7 @@
 """Index one registered job. All writers lock the job and current document."""
 from adapters.storage.s3 import backend, object_key, open_store
 from worker.bedrock import Bedrock
+from app.services.job_service import failed
 import hashlib
 import os
 from pathlib import Path
@@ -16,11 +17,11 @@ def index_job(url, job_id, encoder, root, *, expected_version, lease=None):
     error = None
     with psycopg.connect(url, row_factory=dict_row) as db:
         row = db.execute("""
-            SELECT d.*, j.lease_id, j.status AS job_status FROM jobs j
+            SELECT d.*, j.lease_id, j.attempts, j.document_version, j.status AS job_status FROM jobs j
             JOIN documents d ON d.id=j.document_id WHERE j.id=%s
             FOR UPDATE OF j,d
         """, (job_id,)).fetchone()
-        if not row or row["version"] != expected_version or row["status"] == "DELETED":
+        if not row or row["version"] != expected_version or row["document_version"] != expected_version or row["status"] == "DELETED":
             raise ValueError("JOB_NOT_CURRENT")
         doc = row["id"]
         if row["status"] == "READY" and row["job_status"] == "SUCCEEDED":
@@ -33,10 +34,12 @@ def index_job(url, job_id, encoder, root, *, expected_version, lease=None):
                 raise ValueError("LEASE_LOST")
         elif kind != "local" or row["status"] not in ("PENDING", "FAILED") or row["job_status"] not in ("PENDING", "FAILED"):
             raise ValueError("JOB_NOT_PENDING")
+        if lease is None:
+            db.execute("UPDATE jobs SET attempts=attempts+1 WHERE id=%s", (job_id,))
         model, dims = (encoder.model, encoder.dimensions) if kind == "s3" else (MODEL_ID, DIMENSIONS)
         try:
             with db.transaction():
-                key = object_key(kind, doc, expected_version, row["classification"])
+                key = object_key(kind, doc, row["source_version"], row["classification"])
                 if key != row["storage_key"] or (kind == "s3" and not row["external_approved"]):
                     raise ValueError("INVALID_STORAGE_KEY")
                 if kind == "local":
@@ -69,8 +72,7 @@ def index_job(url, job_id, encoder, root, *, expected_version, lease=None):
                 db.execute("UPDATE jobs SET lease_id=NULL,lease_until=NULL,status='SUCCEEDED' WHERE id=%s", (job_id,))
         except Exception as exc:
             error = exc
-            db.execute("UPDATE documents SET status='FAILED' WHERE id=%s", (doc,))
-            db.execute("UPDATE jobs SET lease_id=NULL,lease_until=NULL,status='FAILED' WHERE id=%s", (job_id,))
+            failed(db, row, job_id, exc, lease is not None)
     if error is not None:
         raise error
     return doc

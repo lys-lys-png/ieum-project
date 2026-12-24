@@ -1,4 +1,4 @@
-# 12/21–22 문서 적재와 자동 색인
+# 12/21–25 문서 적재와 자동 색인
 
 ## 사내 실행
 
@@ -30,7 +30,7 @@ STORAGE_BACKEND 미설정 시 기존 로컬 파일 모드다. 로컬 모드는 A
 
 ## AWS 배포
 
-세 프로세스 모두 document_backend/Dockerfile 이미지를 사용한다. RDS pgvector DB에서 먼저 python migrate.py를 실행한다.
+document_backend에서 API는 Dockerfile.api, Worker와 재전송 프로세스는 Dockerfile.worker로 빌드한다. 재전송은 기본 명령을 아래와 같이 교체한다. RDS pgvector DB에서 먼저 python migrate.py를 실행한다.
 공통 설정은 DATABASE_URL, STORAGE_BACKEND=s3, AWS_REGION, SQS_QUEUE_URL(표준 큐)이다.
 S3 버킷과 큐는 환경별로 분리하고 AWS 인증은 ECS Task Role을 사용한다.
 
@@ -53,7 +53,7 @@ BEDROCK_DIMENSIONS 기본값은 1024이며 256, 512도 지원한다. D의 AWS �
 - 업로드 재시도 시 같은 Idempotency-Key를 사용한다. DB 쓰기 실패 시 재접속하여 커밋 여부를 확인하고 미등록 객체만 삭제한다. DB 재확인 또는 삭제 실패 시 RECONCILE_UPLOAD와 문서 UUID로 버킷 및 DB를 대조한다. 프로세스 강제 종료나 버전 관리 버킷의 응답 유실로 남은 객체 버전은 별도 점검한다.
 - API가 DB 커밋 후 직접 SQS에 job_id, document_id, version만 보낸다. S3 이벤트는 사용하지 않는다. 전송 실패 시 작업은 PENDING이며 별도 재시도 프로세스가 필요하다. 사내 작업은 바로 QUEUED다.
 - 문서는 PENDING → PROCESSING → READY 또는 FAILED, 작업은 QUEUED → PROCESSING → SUCCEEDED 또는 FAILED 순으로 변경된다. 사내 큐는 SKIP LOCKED로 선점하고 2분이 지난 PROCESSING 작업을 회수한다. 색인 중에는 행 잠금으로 중복 선점을 방지한다.
-- SQS 가시성은 120초이며 40초마다 연장한다. 성공 커밋 후에만 메시지를 삭제한다. 중복 성공 건은 재색인 없이 삭제한다. 실패 시 재수신과 DLQ 정책을 따른다. 사내 FAILED는 자동 반복하지 않으며 원인 해결 후 새 키로 재등록할 수 있다.
+- SQS 가시성은 120초이며 40초마다 연장한다. 성공 커밋 후에만 메시지를 삭제한다. 중복 성공 건은 재색인 없이 삭제한다. 실패 시 재수신과 DLQ 정책을 따른다. 사내 FAILED는 원인 해결 후 아래 명령으로 재색인할 수 있다.
 
 ## 검증
 
@@ -66,3 +66,25 @@ python -m pytest -q
 ```
 
 tests/test_pipeline.py는 Moto의 S3 호환 API와 SQS, 모의 Bedrock 응답을 사용한다. 실제 MinIO, AWS 권한, 네트워크 및 배포 환경은 별도 검증 대상이다.
+
+## 12/23–24 C·D 연동 규격
+
+- C는 POST /documents에 PDF를 file 필드로 전송한다. 같은 요청은 같은 Idempotency-Key로 재시도한다. 반환된 job_id로 GET /jobs/{job_id}를 조회한다. attempts는 실제 처리 시도 횟수, last_error는 최근 오류 코드이며 초기 응답에서는 생략될 수 있다. 재시도 후 성공한 작업은 SUCCEEDED로 판단한다.
+- GET /documents/{document_id}로 version과 상태를 확인한다. DELETE /documents/{document_id}는 등록자와 부서·등급이 일치하는 관리자에게 허용한다. 삭제 후 조회는 404, 같은 업로드 키 재사용은 409다. 같은 권한으로 삭제를 반복해도 안전하다.
+- D는 documents.id = chunks.document_id 및 version, model_id, dimensions가 일치하는 READY 문서만 검색한다. ACL을 먼저 적용하고 UNCLASSIFIED를 제외한다. 출처는 doc_id, version, page, chunk_id를 유지하고 재색인 후 구버전 캐시를 사용하지 않는다.
+- 삭제 시 DELETED 기록과 청크 제거를 함께 커밋한다. 기본은 원본 보존이며 보존 정책 승인 후 PURGE_ORIGINAL=1로 설정하면 원본도 삭제한다. 503 DELETED_PURGE_PENDING이면 동일 DELETE로 원본 정리를 재시도한다.
+
+## 복구 및 재색인
+
+먼저 python migrate.py로 003까지 반영한다. Worker와 같은 네트워크에서 같은 DB와 STORAGE_BACKEND를 사용한다.
+
+```sh
+python -m scripts.reindex DOCUMENT_UUID --version 1
+```
+
+현재 버전이 1이고 READY 또는 FAILED인 경우에만 새 작업을 만든다. 원본과 문서 UUID는 유지한다. 기존 청크를 제거하고 버전을 2로 올리므로 새 색인 완료 전에는 검색되지 않는다. Worker에 설정한 모델로 재색인한다. AWS는 --dispatch 프로세스가 필요하다.
+
+- 전송 실패는 PENDING으로 남겨 5초 후부터 재전송한다. dispatch_failures는 전송 실패 횟수다.
+- 일시 장애는 WORKER_MAX_ATTEMPTS(기본 3회, 최초 포함)까지 재시도한다. 사내는 2초, 4초 후 다시 선점하며 AWS는 SQS 재수신 시 처리한다. OCR_REQUIRED 등 영구 오류는 즉시 FAILED다.
+- AWS에서는 실패한 메시지를 삭제하지 않는다. SQS 원본 큐에 DLQ와 redrive 정책을 별도로 연결해야 한다. maxReceiveCount는 작업 시도 한도보다 여유 있게 설정한다. 삭제·구버전 메시지도 색인은 차단되며 DLQ에 도달할 수 있다.
+- 로컬 검증은 실제 PostgreSQL과 pgvector, 사내 E5 모델을 사용한다. 양쪽 삭제·재색인 시나리오는 모의 저장소, 모의 SQS 및 고정 벡터로 확인하며 실제 C UI, AWS, MinIO 및 컨테이너 배포는 별도 검증한다.

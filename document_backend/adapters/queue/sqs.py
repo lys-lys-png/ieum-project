@@ -48,13 +48,20 @@ def dispatch(url, job=None):
             SELECT j.id,d.id,d.version FROM jobs j JOIN documents d ON j.document_id=d.id
             WHERE d.backend='s3' AND d.external_approved AND d.classification='GENERAL'
               AND j.status='PENDING' AND d.status='PENDING' AND j.document_version=d.version
-              AND j.dispatched_at IS NULL AND (%s::uuid IS NULL OR j.id=%s)
+              AND (j.dispatch_after IS NULL OR j.dispatch_after<=now()) AND j.dispatched_at IS NULL AND (%s::uuid IS NULL OR j.id=%s)
             ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED
         """, (job, job)).fetchone()
         if not row:
             return False
-        queue = Queue()
         body = dict(job_id=str(row[0]), document_id=str(row[1]), version=row[2])
-        queue.client.send_message(QueueUrl=queue.url, MessageBody=json.dumps(body))
+        try:
+            queue = Queue()
+            queue.client.send_message(QueueUrl=queue.url, MessageBody=json.dumps(body))
+        except Exception:
+            db.execute("""UPDATE jobs SET dispatch_failures=dispatch_failures+1,
+                          last_error='DISPATCH_FAILED',dispatch_after=now()+interval '5 seconds'
+                          WHERE id=%s""", (row[0],))
+            logging.warning("DISPATCH_PENDING job_id=%s", row[0])
+            return False
         db.execute("UPDATE jobs SET dispatched_at=now(),status='QUEUED' WHERE id=%s", (row[0],))
     return True

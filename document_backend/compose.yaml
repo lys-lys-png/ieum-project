@@ -22,7 +22,7 @@ services:
     command: ["python", "migrate.py"]
   api:
     profiles: [internal]
-    build: .
+    build: {context: ., dockerfile: Dockerfile.api}
     depends_on:
       migrate: {condition: service_completed_successfully}
     environment:
@@ -33,12 +33,13 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-0}
+      PURGE_ORIGINAL: ${PURGE_ORIGINAL:-0}
       GATEWAY_SECRET: ${GATEWAY_SECRET:-}
       DEPARTMENTS: ${DEPARTMENTS:-HR,Finance}
     ports: ["127.0.0.1:8000:8000"]
   worker:
     profiles: [internal]
-    build: .
+    build: {context: ., dockerfile: Dockerfile.worker}
     restart: unless-stopped
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -47,6 +48,7 @@ services:
       STORAGE_BACKEND: minio
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
       MINIO_ACCESS_KEY: ${MINIO_WORKER_ACCESS_KEY:-}
       MINIO_SECRET_KEY: ${MINIO_WORKER_SECRET_KEY:-}
       MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-0}

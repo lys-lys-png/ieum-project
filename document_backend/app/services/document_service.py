@@ -44,11 +44,13 @@ def register(file, claims, key):
         with psycopg.connect(os.environ["DATABASE_URL"]) as db:
             db.execute(lock, params)
             old = db.execute("""
-                SELECT d.id,j.id,d.sha256,d.department,d.classification,j.status,d.backend
+                SELECT d.id,j.id,d.sha256,d.department,d.classification,j.status,d.backend,d.status,d.version,j.document_version
                 FROM jobs j JOIN documents d ON d.id=j.document_id
                 WHERE j.requester=%s AND j.idempotency_key=%s
             """, (user, key)).fetchone()
             if old:
+                if old[7] == "DELETED" or old[8] != old[9]:
+                    raise HTTPException(409, "KEY_RETIRED")
                 if old[2:5] != attrs or old[6] != kind:
                     raise HTTPException(409, "KEY_CONFLICT")
                 doc, job, status = old[0], old[1], old[5]

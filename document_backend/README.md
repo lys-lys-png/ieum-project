@@ -1,6 +1,6 @@
 # SafeDesk 문서 백엔드
 
-[12/21–22 저장소·큐·Worker 실행 가이드](PIPELINE.md)
+[12/21–25 저장소·큐·Worker 실행 가이드](PIPELINE.md)
 
 ## 로컬 개발판
 

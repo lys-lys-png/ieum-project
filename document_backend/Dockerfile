@@ -9,6 +9,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY app/ app/
 COPY adapters/ adapters/
 COPY worker/ worker/
+COPY scripts/ scripts/
 COPY migrations/ migrations/
 COPY migrate.py .
 USER 10001

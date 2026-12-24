@@ -9,6 +9,8 @@
 !app/**/*.py
 !worker/
 !worker/*.py
+!scripts/
+!scripts/*.py
 !adapters/
 !adapters/**/
 !adapters/**/*.py

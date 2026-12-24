@@ -80,6 +80,8 @@ def test_cloud(services, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setenv("SQS_QUEUE_URL", os.environ["SQS_QUEUE_URL"]+"missing")
         assert post(data, auth).json()["status"] == "PENDING"
+    with psycopg.connect(url) as db:
+        db.execute("UPDATE jobs SET dispatch_after=now()")
     assert dispatch(url)
     assert not dispatch(url)
     body = post(data, auth).json()
@@ -92,11 +94,13 @@ def test_cloud(services, monkeypatch):
     queue.delete = Mock()
     encoder = Bedrock()
     encoder.client = Mock()
-    encoder.client.invoke_model.side_effect = RuntimeError("unavailable")
-    with pytest.raises(RuntimeError):
+    encoder.client.invoke_model.side_effect = TimeoutError("unavailable")
+    with pytest.raises(TimeoutError):
         consume(url, encoder, queue)
-    assert state(url) == ("FAILED", "FAILED", None)
+    assert state(url) == ("PENDING", "QUEUED", None)
     queue.delete.assert_not_called()
+    with psycopg.connect(url) as db:
+        db.execute("UPDATE jobs SET retry_at=now()")
 
     def ack(receipt):
         assert state(url) == ("READY", "SUCCEEDED", 1024)
