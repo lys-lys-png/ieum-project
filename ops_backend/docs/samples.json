@@ -2,7 +2,7 @@
   "/v1/resources/ec2?region=ap-northeast-2&resource_id=ec2-demo": {
     "resource_id": "ec2-demo",
     "region": "ap-northeast-2",
-    "observed_at": "2026-12-21T08:29:44.615807Z",
+    "observed_at": "2026-12-22T01:34:39.441007Z",
     "is_mock": true,
     "resource_type": "ec2",
     "state": "running",
@@ -14,7 +14,7 @@
   "/v1/resources/ecs?region=ap-northeast-2&resource_id=ecs-demo": {
     "resource_id": "ecs-demo",
     "region": "ap-northeast-2",
-    "observed_at": "2026-12-21T08:29:44.619807Z",
+    "observed_at": "2026-12-22T01:34:39.444835Z",
     "is_mock": true,
     "resource_type": "ecs",
     "state": "ACTIVE",
@@ -27,7 +27,7 @@
   "/v1/resources/rds?region=ap-northeast-2&resource_id=rds-demo": {
     "resource_id": "rds-demo",
     "region": "ap-northeast-2",
-    "observed_at": "2026-12-21T08:29:44.622806Z",
+    "observed_at": "2026-12-22T01:34:39.444835Z",
     "is_mock": true,
     "resource_type": "rds",
     "state": "available",
@@ -39,23 +39,72 @@
   "/v1/metrics?region=ap-northeast-2&resource_id=ec2-demo&metric=CPUUtilization": {
     "resource_id": "ec2-demo",
     "region": "ap-northeast-2",
-    "observed_at": "2026-12-21T08:29:44.626807Z",
+    "observed_at": "2026-12-22T01:34:39.444835Z",
     "is_mock": true,
     "metric": "CPUUtilization",
     "unit": "Percent",
     "period": 300,
-    "start": "2026-12-21T07:29:44.626807Z",
-    "end": "2026-12-21T08:29:44.626807Z",
+    "start": "2026-12-22T00:34:39.444835Z",
+    "end": "2026-12-22T01:34:39.444835Z",
     "status": "current",
     "points": [
       {
-        "timestamp": "2026-12-21T08:24:44.626807Z",
+        "timestamp": "2026-12-22T01:29:39.444835Z",
         "value": 42.0
       }
     ],
     "latest": {
-      "timestamp": "2026-12-21T08:24:44.626807Z",
+      "timestamp": "2026-12-22T01:29:39.444835Z",
       "value": 42.0
     }
+  },
+  "POST /v1/diagnostics": {
+    "resource_id": "ec2-demo",
+    "region": "ap-northeast-2",
+    "observed_at": "2026-12-22T01:34:39.444835Z",
+    "is_mock": true,
+    "status": "warning",
+    "evidence": [
+      {
+        "source": "ec2",
+        "state": "running",
+        "metric": null,
+        "unit": null,
+        "period_seconds": null,
+        "points": [],
+        "checks": {
+          "System": "ok",
+          "Instance": "ok"
+        }
+      },
+      {
+        "source": "cloudwatch",
+        "state": "current",
+        "metric": "CPUUtilization",
+        "unit": "Percent",
+        "period_seconds": 300,
+        "points": [
+          {
+            "timestamp": "2026-12-22T01:29:39.444835Z",
+            "value": 91.0
+          },
+          {
+            "timestamp": "2026-12-22T01:24:39.444835Z",
+            "value": 91.0
+          },
+          {
+            "timestamp": "2026-12-22T01:19:39.444835Z",
+            "value": 91.0
+          }
+        ],
+        "checks": {}
+      }
+    ],
+    "candidates": [
+      "지속적인 CPU 부하 증가 가능성"
+    ],
+    "recommended_checks": [
+      "CPU 사용률 추세와 최근 변경 이력 확인"
+    ]
   }
 }

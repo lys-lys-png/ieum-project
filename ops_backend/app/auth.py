@@ -39,8 +39,15 @@ def authorize(request: Request, token=Security(HTTPBearer(auto_error=False))):
 
 
 def resolve(request: Request, allowed=Depends(authorize)):
-    region = request.query_params.get("region")
-    resource_id = request.query_params.get("resource_id")
+    return resolve_target(
+        request,
+        allowed,
+        request.query_params.get("region"),
+        request.query_params.get("resource_id"),
+    )
+
+
+def resolve_target(request, allowed, region, resource_id):
     target = request.app.state.targets.get(resource_id)
     if not target or resource_id not in allowed or target.region != region:
         raise HTTPException(403, "RESOURCE_DENIED")
