@@ -44,6 +44,12 @@ def call(method, path, **options):
             502: "하위 서비스 인증 또는 응답 형식을 확인하세요.",
             503: "서비스 연결 또는 설정을 확인하세요.",
         }
+        if method == "DELETE":
+            reason[409] = "문서 상태가 변경됐습니다. 현재 상태를 확인하세요."
+            reason[502] = "삭제 결과를 확인할 수 없습니다. 문서 상태를 다시 확인하세요."
+            if (isinstance(data, dict) and isinstance(data.get("error"), dict)
+                    and data["error"].get("code") == "DOCUMENT_DELETE_UNSUPPORTED"):
+                reason[502] = "연결된 Document API에서 삭제 기능을 지원하지 않습니다."
         if isinstance(data, dict) and isinstance(data.get("error"), dict) and data["error"].get("code") == "CLASSIFICATION_DENIED":
             reason[403] = "미분류 입력이거나 기밀 권한이 없습니다. 승인된 질문과 대화 기록을 확인하세요."
         st.error(

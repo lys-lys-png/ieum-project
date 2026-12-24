@@ -9,7 +9,8 @@ from ui.auth import logout
 def render():
     user = call("GET", "/me")
     if st.session_state.get("user") != user:
-        for k in ["messages", "job", "upload", "upload_key", "job_grade", "attachment", "pdf_upload"]:
+        for k in ["messages", "job", "upload", "upload_key", "job_grade", "attachment",
+                  "pdf_upload", "document_page", "show_documents", "deleted_document"]:
             st.session_state.pop(k, None)
     st.session_state.user = user
     with st.sidebar:
