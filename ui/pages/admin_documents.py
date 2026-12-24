@@ -8,6 +8,68 @@ if user["role"] != "admin":
     st.stop()
 st.title("문서 관리")
 st.caption("담당 부서 · " + user["department"])
+
+
+def show_registrations():
+    st.caption("이 Gateway에서 본인이 등록한 문서입니다. 현재 상태는 문서를 선택하면 확인합니다.")
+    page = st.session_state.get("document_page", 0)
+    size = 20
+    result = call("GET", "/documents", params={"offset": page * size, "limit": size})
+    items = result["items"]
+    if page or result["has_more"]:
+        prev, label, nxt = st.columns(3)
+        if prev.button("이전", disabled=page == 0):
+            st.session_state.document_page = page - 1
+            st.rerun()
+        label.caption(f"{page + 1} 페이지")
+        if nxt.button("다음", disabled=not result["has_more"]):
+            st.session_state.document_page = page + 1
+            st.rerun()
+    if not items:
+        st.info("이 페이지에 표시할 등록 문서가 없습니다.")
+        return
+    names = {"general": "일반", "confidential": "기밀", "unclassified": "미분류"}
+    choices = {
+        item["document_id"]: names[item["classification"]] + " · " + item["document_id"]
+        for item in items
+    }
+    uid = st.selectbox("등록 문서", list(choices), index=None,
+                       format_func=choices.get, placeholder="등급과 문서 ID를 확인하고 선택하세요")
+    if not uid:
+        return
+    path = "/documents/" + uid
+    info = call("GET", path)
+    if info["document_id"] != uid:
+        st.error("문서 ID가 일치하지 않습니다.")
+        return
+    st.text(f"문서 상태 · {info['status']} · v{info['version']}")
+    st.warning("삭제하면 해당 문서가 검색 대상에서 제외됩니다.")
+    with st.form(f"delete:{user['user_id']}:{uid}:{info['version']}", clear_on_submit=True):
+        confirmed = st.checkbox("선택한 문서 ID를 확인했으며 삭제에 동의합니다.")
+        submitted = st.form_submit_button("문서 삭제")
+    if not submitted:
+        return
+    if not confirmed:
+        st.warning("삭제 확인란을 먼저 선택하세요.")
+        return
+    receipt = call("DELETE", path)
+    if receipt.get("document_id") != uid or receipt.get("status") != "DELETED":
+        st.error("삭제 결과를 확인하지 못했습니다. 문서 상태를 다시 확인하세요.")
+        return
+    if (st.session_state.get("job") or {}).get("document_id") == uid:
+        for name in ("job", "job_grade", "upload", "upload_key", "pdf_upload"):
+            st.session_state.pop(name, None)
+    st.session_state.document_page = 0
+    st.session_state.deleted_document = uid
+    st.rerun()
+
+
+if deleted := st.session_state.pop("deleted_document", None):
+    st.success(f"검색 대상에서 제외했습니다. 문서 ID · {deleted}")
+if st.toggle("내 등록 문서 목록 및 삭제", key="show_documents"):
+    show_registrations()
+    st.stop()
+
 file = st.file_uploader("PDF 선택 · 최대 10 MiB", type=["pdf"], key="pdf_upload")
 grade = st.radio("등급 요청", ["general", "confidential", "unclassified"])
 if st.button("문서 등록", disabled=file is None):
@@ -24,6 +86,7 @@ if st.button("문서 등록", disabled=file is None):
         files={"file": ("document.pdf", file.getvalue(), "application/pdf")},
     )
     st.session_state.job_grade = grade
+    st.session_state.document_page = 0
 if job := st.session_state.get("job"):
     st.text("문서 ID · " + job["document_id"])
     st.button("처리 상태 새로고침")
