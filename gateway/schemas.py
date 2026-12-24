@@ -161,3 +161,18 @@ class Document(BaseModel):
     document_id: UUID
     version: int = Field(strict=True, ge=1)
     status: Literal["PENDING", "PROCESSING", "READY", "FAILED"]
+
+
+class RegisteredDocument(BaseModel):
+    document_id: UUID
+    classification: Grade
+
+
+class DocumentPage(BaseModel):
+    items: list[RegisteredDocument]
+    has_more: bool
+
+
+class DeletedDocument(BaseModel):
+    document_id: UUID
+    status: Literal["DELETED"]

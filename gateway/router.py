@@ -8,6 +8,7 @@ from .dlp import mask, protect_answer, sensitive
 
 from .schemas import (
     Answer,
+    DeletedDocument,
     Document,
     Registration,
     OpsSummary,
@@ -49,6 +50,13 @@ class Downstream:
         except (ValueError, RecursionError):
             data = None
         code = reply.status_code
+        if service == "E" and method == "DELETE":
+            if code == 204 and not reply.content:
+                return DeletedDocument(document_id=path.rsplit("/", 1)[1], status="DELETED")
+            if code in (405, 501):
+                raise HTTPException(502, "DOCUMENT_DELETE_UNSUPPORTED")
+            if code == 409:
+                raise HTTPException(409, "DOCUMENT_CONFLICT")
         if code == 401:
             raise HTTPException(502, service + "_SERVICE_AUTH_FAILED")
         if code in (403, 404, 409, 413, 415, 422, 500, 503):
@@ -134,3 +142,8 @@ class Downstream:
     def lookup(self, user, route, grade, kind, uid):
         model = Registration if kind == "jobs" else Document
         return self.send(user, route, grade, "E", "GET", f"/{kind}/{uid}", model)
+
+    def delete_document(self, user, route, grade, uid):
+        return self.send(
+            user, route, grade, "E", "DELETE", f"/documents/{uid}", DeletedDocument
+        )

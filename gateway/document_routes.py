@@ -5,11 +5,13 @@ from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, Form, Header, HTTPException, Query, UploadFile
 
 from .dlp import PDF_LIMIT, inspect_pdf
 from .policy import allowed, manage, pdf_route
-from .schemas import User, Registration, Document
+from .schemas import (
+    DeletedDocument, Document, DocumentPage, RegisteredDocument, Registration, User,
+)
 
 
 @contextmanager
@@ -60,8 +62,8 @@ def register_document_routes(app, current, api, settings):
                 raise HTTPException(502, "E_ID_MISMATCH")
         return reg
 
-    def lookup(u, kind, uid):
-        if not allowed(u, "document:status"):
+    def resolve(u, kind, uid, permission):
+        if not allowed(u, permission):
             raise HTTPException(403, "DENIED")
         column = "job" if kind == "jobs" else "doc"
         with database(settings.document_db) as db:
@@ -73,12 +75,61 @@ def register_document_routes(app, current, api, settings):
         if not row:
             raise HTTPException(404, "NOT_FOUND")
         doc, grade, route, target = row
-        manage(u, u.department, grade, "document:status")
+        manage(u, u.department, grade, permission)
+        if route not in ("internal", "external") or (route == "external" and grade != "general"):
+            raise HTTPException(503, "JOB_TARGET_CHANGED")
         if endpoint_id(route) != target:
             raise HTTPException(503, "JOB_TARGET_CHANGED")
+        return doc, grade, route, target
+
+    def lookup(u, kind, uid):
+        doc, grade, route, _ = resolve(u, kind, uid, "document:status")
         result = api.lookup(u, route, grade, kind, uid)
         if str(result.document_id) != doc or (kind == "jobs" and result.job_id != uid):
             raise HTTPException(502, "E_ID_MISMATCH")
+        return result
+
+    @app.get("/documents")
+    def registrations(
+        u: Annotated[User, Depends(current)],
+        offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    ) -> DocumentPage:
+        # Only registrations owned by this caller. Fetch live detail from E on selection.
+        if not allowed(u, "document:list"):
+            raise HTTPException(403, "DENIED")
+        with database(settings.document_db) as db:
+            rows = db.execute("""
+                SELECT doc, grade FROM registrations
+                WHERE rowid IN (
+                    SELECT MAX(rowid) FROM registrations
+                    WHERE owner=? AND dept=? GROUP BY doc
+                )
+                AND (grade IN ('general','unclassified') OR
+                     (grade='confidential' AND ?))
+                ORDER BY rowid DESC LIMIT ? OFFSET ?
+            """, (u.user_id, u.department, allowed(u, "document:read_confidential"),
+                  limit + 1, offset)).fetchall()
+        items = []
+        for doc, grade in rows[:limit]:
+            manage(u, u.department, grade, "document:list")
+            items.append(RegisteredDocument(document_id=doc, classification=grade))
+        return DocumentPage(items=items, has_more=len(rows) > limit)
+
+    @app.delete("/documents/{document_id}")
+    def delete_document(
+        document_id: UUID, u: Annotated[User, Depends(current)],
+    ) -> DeletedDocument:
+        doc, grade, route, target = resolve(u, "documents", document_id, "document:delete")
+        result = api.delete_document(u, route, grade, document_id)
+        if result.document_id != document_id or result.status != "DELETED":
+            raise HTTPException(502, "E_ID_MISMATCH")
+        # E owns the original and index. Only clear this registration after confirmation.
+        with database(settings.document_db) as db:
+            db.execute("""
+                DELETE FROM registrations
+                WHERE owner=? AND dept=? AND doc=? AND grade=? AND route=? AND endpoint=?
+            """, (u.user_id, u.department, doc, grade, route, target))
         return result
 
     @app.get("/jobs/{job_id}")
