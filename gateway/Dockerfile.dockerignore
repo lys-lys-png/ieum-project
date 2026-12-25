@@ -10,3 +10,7 @@
 !gateway/router.py
 !gateway/schemas.py
 !gateway/service_auth.py
+!gateway/audit.py
+!gateway/chat_store.py
+!gateway/secure_chat.py
+!gateway/pdf_check.py

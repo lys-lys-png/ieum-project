@@ -7,7 +7,7 @@ from gateway.config import base, required, seconds
 from ui.auth import require_relogin
 
 
-def call(method, path, **options):
+def call(method, path, *, cleanup=False, **options):
     headers = options.pop("headers", {})
     if path != "/health" and "token" in st.session_state:
         headers["Authorization"] = "Bearer " + st.session_state.token
@@ -27,8 +27,12 @@ def call(method, path, **options):
         )
         data = r.json()
     except (httpx.HTTPError, ValueError, RuntimeError):
+        if cleanup:
+            return None
         st.error("Gateway 주소, 연결 상태, 응답 형식을 확인하세요.")
         st.stop()
+    if cleanup:
+        return data if r.is_success else None
     if r.status_code == 401:
         require_relogin()
     if not r.is_success:
@@ -44,6 +48,11 @@ def call(method, path, **options):
             502: "하위 서비스 인증 또는 응답 형식을 확인하세요.",
             503: "서비스 연결 또는 설정을 확인하세요.",
         }
+        if path.startswith("/chat"):
+            reason[409] = "대화 상태가 변경됐거나 근거가 만료됐습니다. 새로고침 후 다시 확인하세요."
+            reason[413] = "선택한 근거의 양을 줄여 주세요."
+            reason[404] = "대화가 만료됐거나 조회할 수 없습니다. 새 대화를 시작하세요."
+            reason[503] = "대화 저장소 또는 연동 서비스에 연결할 수 없어 처리를 중단했습니다."
         if method == "DELETE":
             reason[409] = "문서 상태가 변경됐습니다. 현재 상태를 확인하세요."
             reason[502] = "삭제 결과를 확인할 수 없습니다. 문서 상태를 다시 확인하세요."

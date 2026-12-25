@@ -1,5 +1,5 @@
 # UI 입력과 서버가 검증한 사용자 정보를 분리한다.
-from typing import Literal
+from typing import Literal, Annotated
 from uuid import UUID
 
 from datetime import datetime
@@ -25,14 +25,17 @@ class User(BaseModel):
     clearance: Literal["general", "confidential"]
     name: str
     position: str
+    can_read_ops: bool = False
 
 
 # 사용자 채팅 요청 형식
 class Question(BaseModel):
     # 클라이언트가 임의로 전달한 role 등의 필드는 무시
     model_config = ConfigDict(extra="ignore")
+    session_id: UUID | None = None
+    evidence_ids: list[UUID] = Field(default_factory=list, max_length=8)
     question: str = Field(min_length=1, max_length=2000)
-    history: list[str] = Field(default_factory=list, max_length=12)
+    history: list[Annotated[str, Field(max_length=64000)]] = Field(default_factory=list, max_length=12)
     # 첨부 텍스트의 현행 요청 한도
     attachment: str = Field(default="", max_length=10000)
     top_k: int = Field(default=5, ge=1, le=20, strict=True)
@@ -145,10 +148,16 @@ class OpsSummary(BaseModel):
 
 class Answer(BaseModel):
     model_config = ConfigDict(strict=True)
-    answer: str
-    sources: list[Source]
-    ops_evidence: list[dict]
+    answer: str = Field(max_length=64000)
+    sources: list[Source] = Field(max_length=40)
+    ops_evidence: list[dict] = Field(max_length=16)
     request_id: str = Field(pattern=r"^[A-Za-z0-9._:/-]{1,128}$")
+
+
+class ReferencedAnswer(Answer):
+    # Required on an augmented call so older D deployments cannot silently
+    # ignore reference_evidence and return an ordinary answer.
+    reference_sources: list[str] = Field(max_length=8)
 
 
 class Registration(BaseModel):

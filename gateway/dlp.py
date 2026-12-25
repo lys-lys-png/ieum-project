@@ -2,7 +2,12 @@
 import re
 import unicodedata
 
-import pymupdf
+import subprocess
+import sys
+from pathlib import Path
+from threading import BoundedSemaphore
+
+_workers = BoundedSemaphore(2)
 from fastapi import HTTPException
 
 PATTERN = re.compile(
@@ -110,27 +115,21 @@ def inspect_pdf(data):
     if not data.startswith(b"%PDF-"):
         raise HTTPException(415, "PDF_REQUIRED")
 
+    if not _workers.acquire(blocking=False):
+        raise HTTPException(503, "PDF_BUSY")
     try:
-        with pymupdf.open(stream=data, filetype="pdf") as doc:
-            if doc.needs_pass or not len(doc):
-                raise ValueError
-
-            restricted = False
-
-            for page in doc:
-                text = page.get_text().strip()
-
-                # 인증정보 발견 시 업로드 차단
-                reject_credentials(text)
-
-                # 기존 기밀 분류 유지
-                if not text or sensitive(text):
-                    restricted = True
-
-            return restricted
-
-    except HTTPException:
-        raise
-
-    except Exception:
+        child = subprocess.run(
+            [sys.executable, "-I", "-B", str(Path(__file__).with_name("pdf_check.py"))],
+            input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=7, env={}, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
         raise HTTPException(422, "INVALID_PDF") from None
+    finally:
+        _workers.release()
+    status = child.stdout.strip()
+    if status == b"credentials":
+        raise HTTPException(403, "CREDENTIAL_DETECTED")
+    if status not in (b"restricted", b"clear"):
+        raise HTTPException(422, "INVALID_PDF")
+    return status == b"restricted"

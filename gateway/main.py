@@ -1,5 +1,6 @@
 """IEUM Security Gateway. 시작 명령은 uvicorn gateway.main:production --factory."""
 
+import os
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -9,7 +10,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from . import audit, secure_chat
 from .auth import Auth
+from .chat_store import Store
 from .config import Settings
 from .document_routes import database, register_document_routes
 from .policy import allowed, classify
@@ -22,7 +25,11 @@ def production():
     settings = Settings.deployment()
     auth = Auth.cognito()
     services = Services.deployment()
-    app = FastAPI(title="IEUM Security Gateway")
+    enabled = os.getenv("CHAT_ENABLED", "false").lower()
+    if enabled not in ("true", "false"):
+        raise ValueError("CHAT_ENABLED")
+    store = Store() if enabled == "true" else None
+    app = FastAPI(title="IEUM Security Gateway", lifespan=store.lifespan if store else None)
     api = Downstream(settings, services)
 
     bearer = HTTPBearer(auto_error=False)
@@ -36,7 +43,14 @@ def production():
     async def trace(request: Request, call_next):
         s = request.state
         s.rid = uuid4().hex
-        response = await call_next(request)
+        token = audit.start(s.rid) if request.url.path in ("/chat", "/chat/session") else None
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            if token is not None:
+                audit.finish(token, status)
         response.headers["X-Request-ID"] = s.rid
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -61,6 +75,11 @@ def production():
     @app.get("/ready")
     def ready():
         # Local prerequisites only. Do not send documents or call AWS from a probe.
+        if store:
+            api.address("D", "internal")
+            if store.references:
+                api.address("D", "external")
+            store.ready()
         api.address("E", "internal")
         services.check_document_auth()
         if not Path(settings.document_db).is_absolute():
@@ -76,21 +95,31 @@ def production():
 
     @app.get("/me")
     def me(u: Annotated[User, Depends(current)]):
-        return u
+        return {**u.model_dump(), "chat_enabled": store is not None}
 
     @app.get("/auth/me")
     def profile(u: Annotated[User, Depends(current)]):
-        return {"sub": u.user_id, "role": u.role, "department": u.department,
-                "clearance": u.clearance.upper()}
+        return {
+            "sub": u.user_id,
+            "role": u.role,
+            "department": u.department,
+            "clearance": u.clearance.upper(),
+        }
 
-    @app.post("/chat")
-    def chat(request: Request, q: Question, u: Annotated[User, Depends(current)]):
-        if not allowed(u, "chat:use"):
-            raise HTTPException(403, "DENIED")
-        if not q.question.strip():
-            raise HTTPException(422, "EMPTY_QUESTION")
-        route, grade = classify(q, settings)
-        return api.chat(u, route, grade, q, request.state.rid)
+    if store:
+        secure_chat.register(app, current, api, store)
+    else:
 
-    register_document_routes(app, current, api, settings)
+        @app.post("/chat")
+        def chat(request: Request, q: Question, u: Annotated[User, Depends(current)]):
+            if q.session_id is not None or q.evidence_ids:
+                raise HTTPException(409, "CHAT_DISABLED")
+            if not allowed(u, "chat:use"):
+                raise HTTPException(403, "DENIED")
+            if not q.question.strip():
+                raise HTTPException(422, "EMPTY_QUESTION")
+            route, grade = classify(q, settings)
+            return api.chat(u, route, grade, q, request.state.rid)
+
+    register_document_routes(app, current, api, settings, store)
     return app

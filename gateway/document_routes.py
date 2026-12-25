@@ -30,7 +30,7 @@ def database(path):
         raise HTTPException(503, "DOCUMENT_STATE_UNAVAILABLE") from None
 
 
-def register_document_routes(app, current, api, settings):
+def register_document_routes(app, current, api, settings, store=None):
     def endpoint_id(route):
         return sha256(api.address("E", route).encode()).hexdigest()
 
@@ -123,6 +123,9 @@ def register_document_routes(app, current, api, settings):
         document_id: UUID, u: Annotated[User, Depends(current)],
     ) -> DeletedDocument:
         doc, grade, route, target = resolve(u, "documents", document_id, "document:delete")
+        if store:
+            # Revoke locally before issuing a deletion, including ambiguous timeouts.
+            store.invalidate(document_id)
         result = api.delete_document(u, route, grade, document_id)
         if result.document_id != document_id or result.status != "DELETED":
             raise HTTPException(502, "E_ID_MISMATCH")

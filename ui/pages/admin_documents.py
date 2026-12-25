@@ -88,16 +88,32 @@ if st.button("문서 등록", disabled=file is None):
     )
     st.session_state.job_grade = st.session_state.job.get("classification", grade)
     st.session_state.document_page = 0
-if job := st.session_state.get("job"):
+
+@st.fragment(run_every=3)
+def progress(job):
+    uid = job["job_id"]
+    poll = st.session_state.get("poll")
+    if not poll or poll["id"] != uid:
+        poll = st.session_state.poll = dict(id=uid, count=0, done=False)
     st.text("문서 ID · " + job["document_id"])
     if "external_approved" in job and "classification" in job:
         route = "외부 처리 승인" if job["external_approved"] else "내부 처리"
         st.caption(f"최종 등급 · {GRADES[job['classification']]}  |  {route}")
-    st.button("처리 상태 새로고침")
-    info = call("GET", "/jobs/" + job["job_id"])
+    if st.button("처리 상태 새로고침"):
+        poll.update(count=0, done=False)
+    if not poll["done"] and poll["count"] < 20:
+        poll["count"] += 1
+        poll["info"] = call("GET", "/jobs/" + uid)
+        poll["done"] = poll["info"]["status"] == "FAILED"
+        if poll["info"]["status"] == "SUCCEEDED":
+            poll["doc"] = call("GET", "/documents/" + job["document_id"])
+            poll["done"] = poll["doc"]["status"] in ("READY", "FAILED")
+    if poll["count"] >= 20 and not poll["done"]:
+        st.caption("자동 조회가 끝났습니다. 새로고침으로 다시 확인하세요.")
+    info = poll.get("info", {"status": "PENDING"})
     st.text("작업 상태 · " + info["status"])
-    if info["status"] == "SUCCEEDED":
-        doc = call("GET", "/documents/" + job["document_id"])
+    if info["status"] == "SUCCEEDED" and "doc" in poll:
+        doc = poll["doc"]
         st.text(f"문서 상태 · {doc['status']} · v{doc['version']}")
         if doc["status"] == "READY":
             if st.session_state.job_grade == "unclassified":
@@ -109,3 +125,7 @@ if job := st.session_state.get("job"):
     elif info["status"] == "FAILED":
         st.error("작업 실패. 아래 작업 ID로 담당자에게 확인하세요.")
     st.caption("작업 ID · " + job["job_id"])
+
+
+if job := st.session_state.get("job"):
+    progress(job)

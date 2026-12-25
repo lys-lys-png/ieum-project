@@ -4,7 +4,16 @@ import streamlit as st
 from streamlit.errors import StreamlitAuthError, StreamlitSecretNotFoundError
 
 
+def close_session():
+    from ui.api_client import call
+    session = st.session_state.get("session")
+    if session and st.session_state.get("token"):
+        return call("POST", "/chat/session", cleanup=True,
+                    json={"action": "close", "session_id": session["session_id"]})
+
+
 def logout():
+    close_session()
     st.session_state.clear()
     st.logout()
     st.stop()

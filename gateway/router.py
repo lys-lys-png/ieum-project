@@ -6,9 +6,11 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from . import audit
+from .policy import allowed
 from .dlp import mask, protect_answer, sensitive
 from .schemas import (
-    Answer,
+    Answer, ReferencedAnswer,
     DeletedDocument,
     Document,
     Registration,
@@ -40,6 +42,8 @@ class Downstream:
                 trust_env=False,
                 follow_redirects=False,
             ) as client:
+                if service == "D":
+                    audit.sent(route)
                 reply = client.request(
                     method,
                     url + path,
@@ -89,12 +93,12 @@ class Downstream:
         except ValidationError:
             raise HTTPException(502, service + "_INVALID_RESPONSE") from None
 
-    def chat(self, user, route, grade, q, rid):
+    def chat(self, user, route, grade, q, rid, references=None):
         if grade == "unclassified" or (
             grade == "confidential" and user.clearance != "confidential"
         ):
             raise HTTPException(403, "CLASSIFICATION_DENIED")
-        if q.include_ops and (user.role != "admin" or route != "external"):
+        if q.include_ops and (not allowed(user, "infra:read") or route != "external"):
             raise HTTPException(403, "OPS_NOT_ALLOWED")
         body = {
             "question": mask(q.question),
@@ -102,8 +106,20 @@ class Downstream:
             "attachment": mask(q.attachment),
             "top_k": q.top_k, "include_ops": q.include_ops,
         }
-        ans = self.send(user, route, grade, "D", "POST", "/chat", Answer,
+        model = Answer
+        if references:
+            if route != "internal" or q.include_ops:
+                raise HTTPException(403, "ROUTE_DENIED")
+            body["reference_evidence"] = references
+            model = ReferencedAnswer
+        ans = self.send(user, route, grade, "D", "POST", "/chat", model,
                         headers={"X-Request-ID": rid}, json=body)
+        if references:
+            sent = {r["evidence_id"] for r in references}
+            used = set(ans.reference_sources)
+            if (not used.issubset(sent) or len(used) != len(ans.reference_sources)
+                    or ans.request_id != rid):
+                raise HTTPException(502, "D_INVALID_REFERENCES")
         if ans.ops_evidence and not q.include_ops:
             raise HTTPException(403, "OPS_NOT_ALLOWED")
 

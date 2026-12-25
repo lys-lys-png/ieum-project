@@ -1,9 +1,11 @@
 """사용자 access token 전용. 사용자명과 직급은 권한 판정에 쓰지 않는다."""
 
+from hashlib import sha256
+
 import jwt
 from fastapi import HTTPException
 
-from .config import required
+from .config import digests, required
 from .schemas import User
 
 
@@ -59,11 +61,21 @@ class Auth:
             raise HTTPException(403, "INVALID_GROUPS")
         depts = {"dept_hr": "HR", "dept_finance": "Finance", "dept_it": "IT"}
         name, position = self.profiles.get(c["sub"], ("사용자", ""))
+        role = one(groups, ["employee", "admin"])
+        # Re-read the mounted allowlist on each request so a revocation
+        # does not require a new token or a Gateway restart.
+        ops = False
+        if role == "admin":
+            try:
+                ops = sha256(c["sub"].encode()).hexdigest() in digests("INFRA_READ_SUBS_FILE")
+            except (OSError, ValueError):
+                pass  # Missing or malformed permissions always deny operations.
         return User(
             user_id=c["sub"],
             name=name,
             position=position,
-            role=one(groups, ["employee", "admin"]),
+            role=role,
+            can_read_ops=ops,
             department=depts[one(groups, depts)],
             clearance=one(groups, ["clearance_general", "clearance_confidential"])[10:],
         )

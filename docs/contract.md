@@ -26,7 +26,7 @@
 2. Streamlit OIDC 로그인 후 Bearer access token으로 GET /me 또는 GET /auth/me를 호출합니다. 후자는 sub, role, department, clearance를 반환합니다. 쿠키 기반 로그인·갱신·로그아웃과 E 운영 요약 중계는 제안 단계입니다.
 3. 관리자가 POST /documents에 multipart file을 전송합니다. application/pdf, 최대 10 MiB입니다. 부서는 인증 정보로 결정합니다. classification 생략 시 미분류이며 민감하거나 텍스트를 확인할 수 없는 페이지가 있으면 기밀로 상향합니다. 같은 등록 재시도에는 동일한 Idempotency-Key를 사용합니다.
 4. 202의 document_id와 job_id를 별도로 보관합니다. GET /jobs/{job_id}에서 PENDING, PROCESSING, SUCCEEDED 또는 FAILED를 확인합니다. SUCCEEDED 이후 GET /documents/{document_id}로 version 및 READY를 확인합니다. 다른 등록자에게는 404입니다. 미분류 문서는 READY여도 검색되지 않습니다. 실패 원인은 작업 ID로 E Worker 로그에서 확인합니다.
-5. POST /chat은 question 1~2000자, history 최대 12개, attachment 최대 10000자, top_k 1~20(기본 5), include_ops(기본 false)를 받습니다. 관리자 일반 경로만 운영 근거를 요청할 수 있습니다. sources가 비어 있는 200도 정상입니다. X-Request-ID로 D 요청과 C 응답을 연결합니다.
+5. POST /chat은 question 1~2000자, history 최대 12개, attachment 최대 10000자, top_k 1~20(기본 5), include_ops(기본 false)를 받습니다. 일반 경로에서 별도 승인된 관리자만 운영 근거를 요청할 수 있습니다. [보안채팅을 활성화](c/option5.md)하면 session_id와 revision이 필요합니다. sources가 비어 있는 200도 정상입니다. X-Request-ID로 D 요청과 C 응답을 연결합니다.
 6. E의 409, 413, 415, 422와 하위 500, 503을 구분합니다. 하위 인증 실패 401은 Gateway에서 502로 처리하여 사용자 로그인 만료 401과 구분합니다. 오류 응답은 error.code, request_id를 포함합니다.
 
 실배포 전 직원·관리자 각각의 로그인, 타 부서 차단, 승인 질문, 빈 출처, PDF 등록과 Worker 처리, 재시작 후 조회를 실제 환경에서 검증합니다.

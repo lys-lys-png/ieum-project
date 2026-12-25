@@ -3,7 +3,18 @@ from gateway.tests.test_production import env, keys, ask, upload, QUESTION
 import pytest
 
 
-def test_ops_and_tracking(env):
+def test_ops_and_tracking(env, tmp_path, monkeypatch):
+    assert ask(env, QUESTION, include_ops=True).status_code == 403
+    assert not env.calls
+    from hashlib import sha256
+    roster = tmp_path / "ops"
+    roster.write_text(sha256(b"test-user").hexdigest())
+    monkeypatch.setenv("INFRA_READ_SUBS_FILE", str(roster))
+
+    def query():
+        return env.client.post("/chat", headers=env.headers(),
+                               json={"question": QUESTION, "include_ops": True, "top_k": 20})
+
     evidence = {
         "tool": "cw_alarms",
         "region": "ap-northeast-2",
@@ -16,7 +27,7 @@ def test_ops_and_tracking(env):
         "unit": "count",
         "data": {"alarm_count": 1, "alarm_names": ["internal-alarm-name"]},
     }]}
-    r = ask(env, QUESTION, include_ops=True, top_k=20)
+    r = query()
     assert r.status_code == 200
     assert r.headers["X-Request-ID"] == env.rid == r.json()["request_id"]
     assert r.json()["ops_evidence"] == [{**evidence, "data": {"alarm_count": 1}}]
@@ -25,7 +36,7 @@ def test_ops_and_tracking(env):
         json={"question": QUESTION, "include_ops": True}).status_code == 403
 
     env.patch = {"ops_evidence": [{"status": "ok"}]}
-    assert ask(env, QUESTION, include_ops=True).status_code == 502
+    assert query().status_code == 502
 
 
 def test_limits(env):

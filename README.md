@@ -3,6 +3,8 @@ Team IEUM - Cloud Infrastructure Project
 
 ## C · Security Gateway 및 Streamlit
 
+[대안 ⑤ 팀별 전달 사항과 배포 순서](docs/c/option5.md) · 보안채팅과 근거 전달은 단계적으로 활성화합니다. AWS 운영 조회에는 관리자 권한과 별도 승인이 필요합니다.
+
 문서 업로드·상태·삭제는 관리자 UI에서 Gateway를 거쳐 E로 전달합니다.
 운영 전환 시 E의 삭제 지원 버전과 JWT 검증 설정을 먼저 확인하세요.
 [현재 계약과 배포 점검표](docs/contract.md)를 먼저 확인하세요.

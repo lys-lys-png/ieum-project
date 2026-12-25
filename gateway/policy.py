@@ -17,7 +17,8 @@ def allowed(user, permission):
         "document:delete",
     ):
         return user.role == "admin"
-    # 별도 부여 근거가 없는 infra:read, security:read 등은 기본 거부한다.
+    if permission == "infra:read":
+        return user.role == "admin" and user.can_read_ops
     return False
 
 

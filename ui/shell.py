@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import monotonic
 
 import streamlit as st
 
@@ -6,11 +7,42 @@ from ui.api_client import call
 from ui.auth import logout
 
 
+@st.fragment(run_every=30)
+def idle_guard():
+    if monotonic() - st.session_state.get("active_at", monotonic()) >= 1800:
+        logout()
+
+
 def render():
+    idle_guard()
+    st.session_state.active_at = monotonic()
     user = call("GET", "/me")
     if st.session_state.get("user") != user:
-        for k in ["messages", "job", "upload", "upload_key", "job_grade", "attachment",
-                  "pdf_upload", "document_page", "show_documents", "deleted_document"]:
+        if (
+            st.session_state.get("session")
+            and (st.session_state.get("user") or {}).get("user_id") == user["user_id"]
+        ):
+            from ui.auth import close_session
+
+            close_session()
+        for k in [
+            "session",
+            "pending",
+            "used",
+            "history",
+            "ops",
+            "poll",
+            "messages",
+            "job",
+            "upload",
+            "upload_key",
+            "job_grade",
+            "attachment",
+            "pdf_upload",
+            "document_page",
+            "show_documents",
+            "deleted_document",
+        ]:
             st.session_state.pop(k, None)
     st.session_state.user = user
     with st.sidebar:
