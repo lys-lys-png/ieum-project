@@ -26,9 +26,25 @@ def schedule(url, doc, expected):
     return job
 
 
+def preview(url, doc, expected):
+    with psycopg.connect(url) as db:
+        db.execute("SET TRANSACTION READ ONLY")
+        row = db.execute("""
+            SELECT model_id, dimensions, (SELECT count(*) FROM chunks WHERE document_id=d.id)
+            FROM documents d WHERE id=%s AND version=%s AND backend=%s
+            AND status IN ('READY','FAILED')
+        """, (doc, expected, backend())).fetchone()
+        if not row:
+            raise ValueError("NOT_CURRENT_OR_NOT_REINDEXABLE")
+        return dict(version=expected, next_version=expected+1, current_model=row[0],
+                    current_dimensions=row[1], affected_chunks=row[2])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("document_id", type=UUID)
     parser.add_argument("--version", type=int, required=True)
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    print(schedule(os.environ["DATABASE_URL"], args.document_id, args.version))
+    action = preview if args.dry_run else schedule
+    print(action(os.environ["DATABASE_URL"], args.document_id, args.version))

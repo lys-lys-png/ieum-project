@@ -88,3 +88,11 @@ python -m scripts.reindex DOCUMENT_UUID --version 1
 - 일시 장애는 WORKER_MAX_ATTEMPTS(기본 3회, 최초 포함)까지 재시도한다. 사내는 2초, 4초 후 다시 선점하며 AWS는 SQS 재수신 시 처리한다. OCR_REQUIRED 등 영구 오류는 즉시 FAILED다.
 - AWS에서는 실패한 메시지를 삭제하지 않는다. SQS 원본 큐에 DLQ와 redrive 정책을 별도로 연결해야 한다. maxReceiveCount는 작업 시도 한도보다 여유 있게 설정한다. 삭제·구버전 메시지도 색인은 차단되며 DLQ에 도달할 수 있다.
 - 로컬 검증은 실제 PostgreSQL과 pgvector, 사내 E5 모델을 사용한다. 양쪽 삭제·재색인 시나리오는 모의 저장소, 모의 SQS 및 고정 벡터로 확인하며 실제 C UI, AWS, MinIO 및 컨테이너 배포는 별도 검증한다.
+
+## 12/28 배포 전 확인
+
+- 서울 RDS와 사내 PostgreSQL을 각각 백업하고 담당자 승인 후 대상 DB별로 python migrate.py를 실행한다. 기존 테이블이 있는데 schema_migrations가 비어 있으면 적용 전 기존 스키마와 비교한다.
+- API와 Worker 환경에서 각각 python -m scripts.preflight api 및 python -m scripts.preflight worker를 실행한다. DB 변경 없이 마이그레이션, vector, 버킷 조회 및 AWS 큐 DLQ 정책을 확인한다. HeadBucket 및 GetQueueAttributes 권한이 없는 경우 인프라 담당자가 별도로 확인한다. 이 점검은 업로드나 메시지 전송 권한을 보증하지 않는다.
+- B 기본 매니페스트의 http://embedding.app.svc:8000/health 는 클러스터 내부 확인용이다. E는 같은 revision의 intfloat/multilingual-e5-small을 Worker CPU에서 직접 실행한다. Worker의 E5_DIR에 tokenizer.json과 model.onnx를 읽기 전용으로 마운트한다.
+- python -m scripts.reindex DOCUMENT_UUID --version 1 --dry-run 으로 현재 모델과 차원, 영향받는 청크 수를 조회한다. 실제 재색인은 기존 벡터를 제거하므로 별도 합의 후 실행한다.
+- 합성 PDF만 사용해 사내와 서울에서 각각 POST /documents → GET /jobs/{job_id} → READY 및 D 검색을 확인한다. AWS는 외부 처리 승인이 있는 일반 문서만 사용한다.
