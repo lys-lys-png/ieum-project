@@ -3,7 +3,14 @@ import logging
 import time
 from fastapi import HTTPException
 from rag.config import settings
-from rag.schemas import ChatRequest, ChatResponse, SourceItem, VerifiedUserContext
+from rag.schemas import (
+    ChatRequest,
+    ChatResponse,
+    EvidenceResolveRequest,
+    EvidenceResolveResponse,
+    SourceItem,
+    VerifiedUserContext,
+)
 from rag.retrieval.repository import VectorRepository
 from rag.providers.embedding import EmbeddingProvider
 from rag.providers.llm import BaseLLMProvider, get_llm_provider
@@ -59,6 +66,12 @@ class RagService:
         if user.classification == "CONFIDENTIAL" and user.clearance != "CONFIDENTIAL":
             raise HTTPException(status_code=403, detail="FORBIDDEN")
 
+        # 이중 보안 가드 4 (대안 ⑤): 사전 근거 주입은 내부(confidential) 경로 + include_ops=False에서만 허용
+        refs = req.reference_evidence
+        if refs:
+            if settings.ROUTE_MODE != "confidential" or req.include_ops:
+                raise HTTPException(status_code=403, detail="FORBIDDEN")
+
         # 일반 경로는 항상 GENERAL만 허용, 기밀 경로는 사용자 clearance 기반 허용 등급 사용
         allowed_classes = ["GENERAL"] if settings.ROUTE_MODE == "general" else user.allowed_classifications
 
@@ -87,8 +100,18 @@ class RagService:
         if req.include_ops and settings.ROUTE_MODE == "general" and user.role == "ADMIN":
             ops_evidence = self.aws_ops.get_summary()
 
+        used_ref_ids = None
+        if refs is not None:
+            seen = set()
+            used_ref_ids = []
+            for item in refs:
+                eid = str(item.get("evidence_id", "")).strip()
+                if eid and eid not in seen:
+                    seen.add(eid)
+                    used_ref_ids.append(eid)
+
         # 근거 부족 시 LLM 호출 없이 빈 sources 배열과 안내 문구 반환
-        if not valid_rows:
+        if not valid_rows and not refs:
             elapsed = time.perf_counter() - t0
             RAG_LATENCY.labels(route_mode=settings.ROUTE_MODE, stage="total").observe(elapsed)
             RAG_REQUESTS.labels(route_mode=settings.ROUTE_MODE, status="insufficient_evidence").inc()
@@ -104,6 +127,7 @@ class RagService:
             req.question,
             valid_rows,
             ops_evidence=ops_evidence or None,
+            reference_evidence=refs,
             history=req.history,
             attachment=req.attachment,
         )
@@ -136,4 +160,34 @@ class RagService:
             sources=sources,
             ops_evidence=ops_evidence,
             request_id=eff_req_id,
+            reference_sources=used_ref_ids,
+        )
+
+    def resolve_evidence(
+        self,
+        req: EvidenceResolveRequest,
+        user: VerifiedUserContext,
+    ) -> EvidenceResolveResponse:
+        if settings.ROUTE_MODE != "general" or user.classification == "UNCLASSIFIED":
+            raise HTTPException(status_code=403, detail="FORBIDDEN")
+        try:
+            row = self.repo.resolve_chunk(
+                doc_id=req.doc_id,
+                version=req.version,
+                page=req.page,
+                chunk_id=req.chunk_id,
+                department=user.department,
+            )
+        except Exception:
+            raise HTTPException(status_code=503, detail="SERVICE_UNAVAILABLE")
+        if not row or not str(row.get("excerpt", "")).strip():
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        return EvidenceResolveResponse(
+            doc_id=row["doc_id"],
+            version=int(row["version"]),
+            page=int(row["page"]),
+            chunk_id=row["chunk_id"],
+            status="READY",
+            classification="GENERAL",
+            excerpt=str(row["excerpt"]),
         )

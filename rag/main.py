@@ -8,7 +8,14 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from rag.config import settings
-from rag.schemas import AwsOpsEvidence, ChatRequest, ChatResponse, VerifiedUserContext
+from rag.schemas import (
+    AwsOpsEvidence,
+    ChatRequest,
+    ChatResponse,
+    EvidenceResolveRequest,
+    EvidenceResolveResponse,
+    VerifiedUserContext,
+)
 from rag.auth import verify_internal_token
 from rag.service import RagService
 from rag.retrieval.repository import VectorRepository
@@ -24,6 +31,7 @@ rag_service: RagService = None
 DEFAULT_ERROR_CODES = {
     401: "INVALID_TOKEN",
     403: "FORBIDDEN",
+    404: "NOT_FOUND",
     422: "INVALID_REQUEST",
     503: "SERVICE_UNAVAILABLE",
 }
@@ -103,7 +111,7 @@ def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, response_model_exclude_none=True)
 def chat(
     req: ChatRequest,
     request: Request,
@@ -119,3 +127,12 @@ def ops_summary(user: VerifiedUserContext = Depends(verify_internal_token)):
     if user.role != "ADMIN":
         raise HTTPException(status_code=403, detail="FORBIDDEN")
     return aws_dispatcher.get_summary()
+
+
+@app.post("/rag/evidence/resolve", response_model=EvidenceResolveResponse)
+def resolve_evidence(
+    req: EvidenceResolveRequest,
+    user: VerifiedUserContext = Depends(verify_internal_token),
+):
+    service = rag_service or RagService(repo=repo, aws_ops=aws_dispatcher)
+    return service.resolve_evidence(req, user)

@@ -17,6 +17,7 @@ def build_user_prompt(
     query: str,
     chunks: List[Dict[str, Any]],
     ops_evidence: Optional[List[AwsOpsEvidence]] = None,
+    reference_evidence: Optional[List[Dict[str, Any]]] = None,
     history: Optional[List[str]] = None,
     attachment: str = "",
 ) -> str:
@@ -49,6 +50,24 @@ def build_user_prompt(
             for e in ops_evidence
         ]
         sections.append("[AWS 운영 관측 지표]\n" + "\n".join(ops_lines))
+
+    if reference_evidence:
+        ref_lines = []
+        for r in reference_evidence:
+            eid = r.get("evidence_id", "")
+            kind = r.get("kind", "document")
+            if kind == "ops":
+                ref_lines.append(
+                    f"- [사전근거:{eid}] (ops) tool={r.get('tool')}, region={r.get('region')}, "
+                    f"observed_at={r.get('observed_at')}, status={r.get('status')}, "
+                    f"data={json.dumps(r.get('data'), ensure_ascii=False)[:400]}"
+                )
+            else:
+                ref_lines.append(
+                    f"- [사전근거:{eid}] (doc_id={r.get('doc_id')}, v{r.get('version')}, p.{r.get('page')}) "
+                    f"{str(r.get('excerpt', ''))[:500]}"
+                )
+        sections.append("[사전 선택 근거 (일반 경로 조회 결과)]\n" + "\n".join(ref_lines))
 
     if history:
         recent = [str(h)[:200] for h in history[-4:]]

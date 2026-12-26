@@ -131,3 +131,40 @@ class VectorRepository:
                     ),
                 )
                 return [dict(r) for r in cur.fetchall()]
+
+
+    def resolve_chunk(
+        self,
+        doc_id: str,
+        version: int,
+        page: int,
+        chunk_id: str,
+        department: str,
+    ) -> Optional[Dict[str, Any]]:
+        """대안 ⑤: 외부 일반 경로에서 선택된 청크의 부서·READY·GENERAL·활성 버전 재검증"""
+        sql = """
+            SELECT
+                c.document_id::text AS doc_id,
+                c.version,
+                c.page,
+                c.document_id::text || ':v' || c.version::text || ':' || c.chunk_index::text AS chunk_id,
+                d.status,
+                d.classification,
+                c.content AS excerpt
+            FROM chunks c
+            JOIN documents d
+              ON c.document_id = d.id AND c.version = d.version
+            WHERE d.status = 'READY'
+              AND d.classification = 'GENERAL'
+              AND UPPER(d.department) = %s
+              AND c.document_id::text = %s
+              AND c.version = %s
+              AND c.page = %s
+              AND (c.document_id::text || ':v' || c.version::text || ':' || c.chunk_index::text) = %s
+            LIMIT 1;
+        """
+        with self._connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(sql, (department.strip().upper(), doc_id, version, page, chunk_id))
+                row = cur.fetchone()
+                return dict(row) if row else None
