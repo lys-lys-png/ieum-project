@@ -1,0 +1,28 @@
+# Apply after granting access to ieum_chat and mounting a dedicated DSN via Secret.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway
+          env:
+            - name: CHAT_ENABLED
+              value: "true"
+            - name: CHAT_DSN_FILE
+              value: /run/ieum/chat/dsn
+          volumeMounts:
+            - name: chat-db
+              mountPath: /run/ieum/chat
+              readOnly: true
+      volumes:
+        - name: chat-db
+          secret:
+            secretName: ieum-gateway-chat
+            defaultMode: 0440
+            items:
+              - key: dsn
+                path: dsn

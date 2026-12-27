@@ -1,0 +1,27 @@
+# Kustomize patch for E e9d6497. The base must mount the shared key at this path.
+# Do not combine with gateway-document-rs256.patch.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  template:
+    spec:
+      containers:
+        - name: gateway
+          env:
+            - name: E_JWT_ALGORITHM
+              value: HS256
+            - name: E_JWT_SECRET_FILE
+              value: /run/ieum/keys/e-secret
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            timeoutSeconds: 8
+            periodSeconds: 10

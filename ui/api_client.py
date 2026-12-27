@@ -36,6 +36,8 @@ def call(method, path, *, cleanup=False, **options):
     if r.status_code == 401:
         require_relogin()
     if not r.is_success:
+        error = data.get("error") if isinstance(data, dict) else None
+        code = error.get("code") if isinstance(error, dict) else None
         reason = {
             400: "PDF를 검사할 수 없습니다.",
             403: "접근 권한 또는 처리 정책에 의해 거부됐습니다.",
@@ -56,10 +58,13 @@ def call(method, path, *, cleanup=False, **options):
         if method == "DELETE":
             reason[409] = "문서 상태가 변경됐습니다. 현재 상태를 확인하세요."
             reason[502] = "삭제 결과를 확인할 수 없습니다. 문서 상태를 다시 확인하세요."
-            if (isinstance(data, dict) and isinstance(data.get("error"), dict)
-                    and data["error"].get("code") == "DOCUMENT_DELETE_UNSUPPORTED"):
+            if code == "DOCUMENT_DELETE_UNSUPPORTED":
                 reason[502] = "연결된 Document API에서 삭제 기능을 지원하지 않습니다."
-        if isinstance(data, dict) and isinstance(data.get("error"), dict) and data["error"].get("code") == "CLASSIFICATION_DENIED":
+        if code == "E_SERVICE_AUTH_FAILED":
+            reason[502] = "문서 서비스 인증에 실패했습니다. 요청 ID를 관리자에게 전달하세요."
+        elif code == "E_INVALID_RESPONSE" and method == "POST" and path == "/documents":
+            reason[502] = "등록 결과를 확인할 수 없습니다. 중복 등록 전에 관리자에게 요청 ID를 전달하세요."
+        elif code == "CLASSIFICATION_DENIED":
             reason[403] = "미분류 입력이거나 기밀 권한이 없습니다. 승인된 질문과 대화 기록을 확인하세요."
         st.error(
             f"{r.status_code} · "

@@ -11,7 +11,7 @@
 
 1. UI와 Gateway에 같은 커밋 태그를 사용한다. [기존 설정](../contract.md)을 유지한다. 두 기능 스위치는 기본값 false다. 기존 D 서비스 JWT와 E의 HS256/RS256 선택은 유지한다. 운영 조회는 모든 모드에서 관리자 + 별도 승인으로 제한한다. `INFRA_READ_SUBS_FILE`에 승인된 Cognito sub의 UTF-8 SHA-256을 소문자 64자리로 한 줄에 하나씩 마운트한다. 파일 누락·오류 시 거부한다. 토큰·sub·목록은 저장소에 올리지 않는다.
 2. B·E가 내부 DB에 계약을 반영한 뒤 전용 계정의 PostgreSQL 접속 문자열 파일을 `CHAT_DSN_FILE`로 주입하고 `CHAT_ENABLED=true`를 설정한다. 운영은 인증서 검증 연결을 사용한다. Gateway는 DDL을 실행하지 않는다. `/ready`에서 스키마·CRUD 권한을 확인한다. 이 단계는 현재 D로도 가능하다. UI가 `/me`에서 활성 여부를 확인한다. 활성화 중에는 세션 없는 구형 /chat 요청을 거부한다. 혼합 버전으로 운영하지 않는다.
-3. D의 내부 응답 규격과 A의 외부 라우팅 검증 후 `CHAT_REFERENCES_ENABLED=true`와 `CHAT_RESOLVE_PATH`를 설정한다. 경로 미설정 시 문서 선택이 숨겨진다. 미확정 경로 예시는 `/rag/evidence/resolve`다. 기존 AWS_RAG_URL 뒤에 붙인다. 현재 B CPU 설정의 빈 AWS_RAG_URL로는 근거 기능을 켜지 않는다.
+3. D의 내부 응답 규격과 A의 외부 라우팅 검증 후 `CHAT_REFERENCES_ENABLED=true`와 `CHAT_RESOLVE_PATH`를 설정한다. 경로 미설정 시 문서 선택이 숨겨진다. D `b696905`의 경로는 `/rag/evidence/resolve`다. A의 ALB가 이 경로를 RAG로 전달해야 한다. 기존 AWS_RAG_URL 뒤에 붙인다. 현재 B CPU 설정의 빈 AWS_RAG_URL로는 근거 기능을 켜지 않는다.
 4. 합성 자료로 일반 조회 → 선택 → 동의 → 내부 답변 → 만료·종료를 확인한다. 장애 시 새 요청을 중지하고 활성 세션을 종료한 뒤 양쪽 이미지를 함께 복구한다. 사용 중인 보안 대화를 일반 모드로 전환하지 않는다.
 
 ## D와 확정할 JSON 계약안
@@ -32,3 +32,8 @@
 - Python 3.12.14 + PostgreSQL 16.16 전용 권한 계정에서 257건 통과, 하위 검사 11건 통과. Starlette TestClient 사용 중 지원 종료 예정 경고 1건. 신규 D 응답과 사용자 인증은 합성 입력으로 검증했다.
 - Linux amd64 이미지 두 개 빌드 및 개별 기동 확인. Gateway /health·/ready, UI /_stcore/health 정상. PDF 검사는 별도 Linux 프로세스에서 수행한다. 문서 상태는 3초 간격 최대 20회 자동 조회한다.
 - D 76b8c5f의 JWT 검증과 기존 요청·응답 모델, E 8ad8200의 HS256 문서 API와 PostgreSQL 등록·중복·작업·문서 조회 확인. 해당 E에서 DELETE는 405다. 실제 Cognito·AWS·Kubernetes·H200·색인과 신규 D 계약은 팀 통합 검증이 남아 있다.
+
+### 12/27 연동 기준
+
+- E `e9d6497`은 문서 삭제를 지원한다. 현재 E 인증은 HS256, D 인증은 RS256이다. E가 등록 직후 또는 재시도 중에 반환하는 `QUEUED`는 대기 상태로 표시한다.
+- 내부 경로를 먼저 [단계별로 배포](../../README.md)한다. D `b696905`의 `reference_sources`는 전달받은 사전 근거 ID를 나열한다. 실증 시에는 답변에 선택 구절의 내용이 실제 반영됐는지 별도 확인한다.

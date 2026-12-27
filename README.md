@@ -6,7 +6,12 @@ Team IEUM - Cloud Infrastructure Project
 [대안 ⑤ 팀별 전달 사항과 배포 순서](docs/c/option5.md) · 보안채팅과 근거 전달은 단계적으로 활성화합니다. AWS 운영 조회에는 관리자 권한과 별도 승인이 필요합니다.
 
 문서 업로드·상태·삭제는 관리자 UI에서 Gateway를 거쳐 E로 전달합니다.
-운영 전환 시 E의 삭제 지원 버전과 JWT 검증 설정을 먼저 확인하세요.
+H200 통합 시험에서는 아래 순서로 기능을 켭니다. 각 패치는 B의 오버레이에 복사해 Kustomize `patches`에 등록합니다. UI와 Gateway는 같은 수정 버전으로 빌드합니다.
+
+1. E `e9d6497`에는 [HS256 패치](kubernetes/gateway-document-hs256.patch.yaml)를 사용합니다. 기존 볼륨의 `/run/ieum/keys/e-secret`에 E의 `GATEWAY_SECRET`과 동일한 전용 키를 넣습니다. D 인증은 RS256을 유지합니다. Gateway의 `/ready`와 실제 PDF 등록 → 작업 조회 → READY를 각각 확인합니다. QUEUED는 정상 대기 상태입니다.
+2. [전용 테이블](docs/c/option5-contract.sql)과 런타임 권한, Gateway ↔ PostgreSQL 5432 통신을 확인합니다. app 네임스페이스의 `ieum-gateway-chat` Secret에 `dsn` 키를 준비하고 [보안채팅 패치](kubernetes/gateway-chat.patch.yaml)를 추가합니다. UID 10001에서 파일을 읽을 수 있도록 기존 fsGroup 설정을 유지합니다. 이 단계에서는 `CHAT_REFERENCES_ENABLED=false`로 내부 H200 답변과 출처를 먼저 확인합니다.
+3. 외부 RAG가 `POST /rag/evidence/resolve`를 받고 승인된 일반 질문으로 출처를 반환하는지 확인합니다. `AWS_RAG_URL`과 `APPROVED_QUESTIONS_FILE`을 설정하고 `CHAT_RESOLVE_PATH=/rag/evidence/resolve`, `CHAT_REFERENCES_ENABLED=true`를 함께 적용합니다. 새 대화에서 근거 선택 → 동의 → 내부 답변을 확인합니다. 서버 설정을 바꾸기 전에 활성 대화를 종료합니다.
+
 [현재 계약과 배포 점검표](docs/contract.md)를 먼저 확인하세요.
 
 Python 3.12 가상환경에서 저장소 루트를 기준으로 실행합니다.

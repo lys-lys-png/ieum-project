@@ -92,3 +92,24 @@ def test_key_and_type(env):
     headers = env.headers() | {"Idempotency-Key": "bad key"}
     assert env.client.post("/documents", headers=headers, files=files).status_code == 422
     assert not env.calls
+
+
+def test_queued_registration_and_polling(env, monkeypatch):
+    import httpx
+    from gateway.tests.test_production import JOB, DOC
+
+    payload = dict(job_id=JOB, document_id=DOC, status="QUEUED")
+
+    def exchange(self, request):
+        return httpx.Response(202 if request.method == "POST" else 200, json=payload)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    receipt = upload(env)
+    assert receipt.status_code == 202
+    assert receipt.json()["status"] == "QUEUED"
+    path = "/jobs/" + JOB
+    assert env.client.get(path, headers=env.headers()).json() == payload
+    payload["status"] = "SUCCEEDED"
+    assert env.client.get(path, headers=env.headers()).json() == payload
+    payload["status"] = "UNKNOWN"
+    assert env.client.get(path, headers=env.headers()).status_code == 502

@@ -112,6 +112,8 @@ def progress(job):
         st.caption("자동 조회가 끝났습니다. 새로고침으로 다시 확인하세요.")
     info = poll.get("info", {"status": "PENDING"})
     st.text("작업 상태 · " + info["status"])
+    if info["status"] == "QUEUED":
+        st.caption("문서 등록이 완료되어 처리 순서를 기다리고 있습니다. 다시 등록할 필요가 없습니다.")
     if info["status"] == "SUCCEEDED" and "doc" in poll:
         doc = poll["doc"]
         st.text(f"문서 상태 · {doc['status']} · v{doc['version']}")

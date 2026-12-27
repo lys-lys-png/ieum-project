@@ -113,9 +113,9 @@ def test_invalid_auth_config(env, monkeypatch):
 
 
 @pytest.mark.parametrize("variable", [
-    "DOCUMENT_STATE_DB", "E_JWT_SECRET_FILE", "INTERNAL_DOCUMENT_URL",
+    "DOCUMENT_STATE_DB", "E_JWT_SECRET_FILE", "INTERNAL_DOCUMENT_URL", "INTERNAL_RAG_URL",
 ])
-def test_readiness_without_document_config(env, monkeypatch, variable):
+def test_readiness_without_required_config(env, monkeypatch, variable):
     monkeypatch.delenv(variable)
     with TestClient(production()) as client:
         assert client.get("/health").status_code == 200
@@ -123,12 +123,20 @@ def test_readiness_without_document_config(env, monkeypatch, variable):
     assert not env.calls
 
 
-def test_ui_shows_gateway_decision(monkeypatch):
+def test_references_require_chat_sessions(env, monkeypatch):
+    monkeypatch.setenv("CHAT_ENABLED", "false")
+    monkeypatch.setenv("CHAT_REFERENCES_ENABLED", "true")
+    with pytest.raises(ValueError, match="CHAT_ENABLED"):
+        production()
+
+
+@pytest.mark.parametrize("status", ["PENDING", "QUEUED"])
+def test_ui_shows_gateway_decision(monkeypatch, status):
     from streamlit.testing.v1 import AppTest
 
     def respond(method, url, **options):
         assert method == "GET" and url.endswith("/jobs/" + JOB)
-        return httpx.Response(200, json={"status": "PENDING"})
+        return httpx.Response(200, json={"status": status})
 
     monkeypatch.setenv("GATEWAY_URL", "https://gateway.invalid")
     monkeypatch.setattr(httpx, "request", respond)
@@ -139,3 +147,5 @@ def test_ui_shows_gateway_decision(monkeypatch):
     app.run(timeout=8)
     assert not app.exception and app.radio[0].value == "unclassified"
     assert any("기밀" in t.value and "내부 처리" in t.value for t in app.caption)
+    if status == "QUEUED":
+        assert any("처리 순서" in t.value for t in app.caption)

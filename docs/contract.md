@@ -1,10 +1,10 @@
-# C Gateway 연동 기준 · 2026-12-24
+# C Gateway 연동 기준 · 2026-12-27
 
 ## 배포 준비
 
 - Cognito access token의 그룹은 employee/admin 중 하나, dept_it/dept_hr/dept_finance 중 하나, clearance_general/clearance_confidential 중 하나여야 합니다. E의 DEPARTMENTS와 IT, HR, Finance 표기를 대조합니다.
 - D용 SERVICE_KEY_FILE은 RSA 개인 키이고 SERVICE_KID는 공개 JWKS의 키 ID입니다. D에서 AUTH_MODE=jwt와 검증 키를 확인합니다. RS256, iss=urn:ieum:gateway, aud=D를 쓰며 role, clearance, classification, route는 대문자입니다.
-- E 인증은 `E_JWT_ALGORITHM`으로 배포 시 고정합니다. 새 운영 계약은 RS256을 제안합니다. 기존 E 브랜치 `8ad8200`은 HS256만 검증하며 DELETE와 외부 승인값 검증은 포함하지 않습니다. 아래 전환 조건을 먼저 확인합니다.
+- E 인증은 `E_JWT_ALGORITHM`으로 배포 시 고정합니다. 새 운영 계약은 RS256을 제안합니다. E 브랜치 `e9d6497`은 HS256만 검증하며 DELETE 및 S3 업로드 승인 검사를 지원합니다. [현재 HS256 패치](../kubernetes/gateway-document-hs256.patch.yaml)를 사용합니다. 아래 전환 조건을 먼저 확인합니다.
 - DOCUMENT_STATE_DB는 SQLite 파일의 절대 경로입니다. 컨테이너에서는 /var/lib/ieum을 UID 10001 전용 쓰기 가능 영속 볼륨으로 연결합니다. PDF와 토큰은 보관하지 않습니다. 등록자, 부서, 등급, UUID, 경로 매핑이 사라지면 기존 문서를 조회할 수 없습니다. 단일 인스턴스 기준이며 복제 배포 전 공유 저장소로 이전해야 합니다. 이전 암호화 작업 별칭은 호환되지 않습니다.
 - 기존 JOB_HANDLE_KEY_FILE 및 E_JWT_AUDIENCE는 사용하지 않습니다. INTERNAL 및 AWS의 RAG, DOCUMENT 기본 URL은 서비스별로 실제 주소를 주입합니다. 장애 시 외부 경로로 재시도하지 않습니다.
 - 학원 CPU 통합 환경에서 ClusterIP HTTP를 사용할 때 아래 변수를 설정합니다. URL에는 Service 포트를 넣고, 허용값에는 URL과 같은 `<service>.<namespace>.svc.cluster.local` 호스트명만 넣습니다. 표의 주소는 B 기본 매니페스트의 Service 이름·포트와 `cluster.local` 기준입니다.
@@ -25,7 +25,7 @@
 1. Gateway의 GET /health에서 mode=live를 확인하고 GET /ready와 UI /_stcore/health에서 200을 확인합니다. 상태 응답만으로 D/E 연결을 보장하지 않습니다.
 2. Streamlit OIDC 로그인 후 Bearer access token으로 GET /me 또는 GET /auth/me를 호출합니다. 후자는 sub, role, department, clearance를 반환합니다. 쿠키 기반 로그인·갱신·로그아웃과 E 운영 요약 중계는 제안 단계입니다.
 3. 관리자가 POST /documents에 multipart file을 전송합니다. application/pdf, 최대 10 MiB입니다. 부서는 인증 정보로 결정합니다. classification 생략 시 미분류이며 민감하거나 텍스트를 확인할 수 없는 페이지가 있으면 기밀로 상향합니다. 같은 등록 재시도에는 동일한 Idempotency-Key를 사용합니다.
-4. 202의 document_id와 job_id를 별도로 보관합니다. GET /jobs/{job_id}에서 PENDING, PROCESSING, SUCCEEDED 또는 FAILED를 확인합니다. SUCCEEDED 이후 GET /documents/{document_id}로 version 및 READY를 확인합니다. 다른 등록자에게는 404입니다. 미분류 문서는 READY여도 검색되지 않습니다. 실패 원인은 작업 ID로 E Worker 로그에서 확인합니다.
+4. 202의 document_id와 job_id를 별도로 보관합니다. GET /jobs/{job_id}에서 PENDING, QUEUED, PROCESSING, SUCCEEDED 또는 FAILED를 확인합니다. MinIO 등록 직후와 작업 재시도 중에는 QUEUED가 정상입니다. 작업을 다시 등록하지 않고 같은 job_id로 조회합니다. SUCCEEDED 이후 GET /documents/{document_id}로 version 및 READY를 확인합니다. 다른 등록자에게는 404입니다. 미분류 문서는 READY여도 검색되지 않습니다. 실패 원인은 작업 ID로 E Worker 로그에서 확인합니다.
 5. POST /chat은 question 1~2000자, history 최대 12개, attachment 최대 10000자, top_k 1~20(기본 5), include_ops(기본 false)를 받습니다. 일반 경로에서 별도 승인된 관리자만 운영 근거를 요청할 수 있습니다. [보안채팅을 활성화](c/option5.md)하면 session_id와 revision이 필요합니다. sources가 비어 있는 200도 정상입니다. X-Request-ID로 D 요청과 C 응답을 연결합니다.
 6. E의 409, 413, 415, 422와 하위 500, 503을 구분합니다. 하위 인증 실패 401은 Gateway에서 502로 처리하여 사용자 로그인 만료 401과 구분합니다. 오류 응답은 error.code, request_id를 포함합니다.
 
@@ -57,7 +57,7 @@ E가 먼저 DELETED를 반영하고 D는 READY 문서만 검색합니다. 처리
 2. **RS256 전환 준비** — Gateway만 2048비트 이상의 RSA 개인키와 `SERVICE_KID`를 읽습니다. E는 신뢰하는 Gateway의 `/.well-known/jwks.json`을 고정하고 kid로 공개키를 선택합니다. 외부 E에도 검증 키를 안전하게 배포합니다. B와 E → Gateway 공개키 조회 통신 정책을 확인합니다. Cognito 사용자 키와 서비스 키를 분리합니다.
 3. **동시 전환** — 내부·외부에 설정된 모든 E가 `alg=RS256`, `iss=urn:ieum:gateway`, `aud=document-api`, `exp-iat=60초`와 `sub`, `role=admin`, `department`, `classification`(대문자), `route=INTERNAL|EXTERNAL`을 검증하는 버전인지 확인합니다. D의 audience는 D로 유지합니다. 문서 요청을 잠시 중단하고 E와 Gateway를 같은 배포 창에서 전환합니다. 인증 실패 시 다른 알고리즘이나 다른 주소로 재시도하지 않습니다.
 4. **배포** — 저장소 루트에서 아래 이미지를 빌드합니다. 기존 Gateway 오버레이에서 이미지 태그를 갱신하고 [RS256 패치](../kubernetes/gateway-document-rs256.patch.yaml)를 적용합니다. 기존 공유키의 Secret 마운트·envFrom도 제거합니다. 운영 서비스 주소는 HTTPS를 사용합니다. Gateway 전용 키, 기존 PVC와 URL을 보존합니다. SQLite는 단일 복제본과 Recreate 전략이 필요합니다.
-5. **검증** — `/ready`는 내부 E 주소, 인증 설정과 SQLite 쓰기 가능 여부를 확인합니다. E의 실제 인증 검증, 네트워크, Worker 정상 동작은 별도로 확인합니다. 승인·미승인 PDF의 대상과 서명값, 기밀 외부 호출 0건, 본인 상태 조회와 타인 차단, 재기동 후 조회, 삭제 후 검색 제외를 확인합니다. 운영 원본을 검증에 사용하지 않습니다.
+5. **검증** — `/ready`는 내부 D/E 주소, 문서 서비스 인증 설정과 SQLite 쓰기 가능 여부를 확인합니다. E의 실제 인증 검증, 네트워크, Worker 정상 동작은 별도로 확인합니다. 승인·미승인 PDF의 대상과 서명값, 기밀 외부 호출 0건, 본인 상태 조회와 타인 차단, 재기동 후 조회, 삭제 후 검색 제외를 확인합니다. 운영 원본을 검증에 사용하지 않습니다.
 6. **복구** — 실패하면 문서 요청을 중지하고 E와 Gateway의 이전 이미지·인증 설정을 함께 복원합니다. 기존 키와 PVC, E 주소의 일치 여부를 확인한 후 재개합니다. Gateway는 한 번에 하나의 공개키를 제공합니다. 키 교체 시 이전 토큰 만료 시간 및 검증 측 JWKS 캐시 갱신을 고려합니다.
 
 ```sh

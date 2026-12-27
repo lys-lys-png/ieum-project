@@ -28,6 +28,8 @@ def production():
     enabled = os.getenv("CHAT_ENABLED", "false").lower()
     if enabled not in ("true", "false"):
         raise ValueError("CHAT_ENABLED")
+    if enabled == "false" and os.getenv("CHAT_REFERENCES_ENABLED", "false").lower() != "false":
+        raise ValueError("CHAT_REFERENCES_ENABLED requires CHAT_ENABLED=true")
     store = Store() if enabled == "true" else None
     app = FastAPI(title="IEUM Security Gateway", lifespan=store.lifespan if store else None)
     api = Downstream(settings, services)
@@ -75,8 +77,8 @@ def production():
     @app.get("/ready")
     def ready():
         # Local prerequisites only. Do not send documents or call AWS from a probe.
+        api.address("D", "internal")
         if store:
-            api.address("D", "internal")
             if store.references:
                 api.address("D", "external")
             store.ready()

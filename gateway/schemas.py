@@ -163,7 +163,7 @@ class ReferencedAnswer(Answer):
 class Registration(BaseModel):
     document_id: UUID
     job_id: UUID
-    status: Literal["PENDING", "PROCESSING", "SUCCEEDED", "FAILED"]
+    status: Literal["PENDING", "QUEUED", "PROCESSING", "SUCCEEDED", "FAILED"]
 
 
 class UploadReceipt(Registration):
