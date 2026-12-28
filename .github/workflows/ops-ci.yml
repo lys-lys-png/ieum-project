@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   workflow_call:
   pull_request:
-    paths: ['ops_backend/**', '.github/workflows/ci.yml']
+    paths: ['ops_backend/**', '.github/workflows/ops-ci.yml']
   push:
-    paths: ['ops_backend/**', '.github/workflows/ci.yml']
+    paths: ['ops_backend/**', '.github/workflows/ops-ci.yml']
 permissions:
   contents: read
 jobs:
