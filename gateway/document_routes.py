@@ -1,13 +1,16 @@
 """Keep the original E target and registration scope across restarts."""
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from hashlib import sha256
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import jwt
 from fastapi import Depends, Form, Header, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 
-from .dlp import PDF_LIMIT, inspect_pdf
+from .dlp import PDF_LIMIT, inspect_pdf, scan_pdf
 from .policy import allowed, manage, pdf_route
 from .schemas import (
     DeletedDocument, Document, DocumentPage, RegisteredDocument, Registration, UploadReceipt, User,
@@ -30,6 +33,38 @@ def database(path):
         raise HTTPException(503, "DOCUMENT_STATE_UNAVAILABLE") from None
 
 
+REVIEW_AUDIENCE = "ieum:pdf-review"
+
+
+def review_claims(key, ticket, binding):
+    """An upload decision cannot be transferred between files, users or attempts."""
+    try:
+        claims = jwt.decode(
+            ticket, key.public_key(), algorithms=["RS256"],
+            audience=REVIEW_AUDIENCE, issuer=REVIEW_AUDIENCE,
+            options={"require": ["exp", "sub", "iat", "jti", "kind"]},
+        )
+    except (jwt.PyJWTError, ValueError, TypeError):
+        raise HTTPException(409, "PDF_REVIEW_EXPIRED") from None
+    if any(claims.get(k) != v for k, v in binding.items()):
+        raise HTTPException(409, "PDF_REVIEW_EXPIRED")
+    return claims
+
+
+def request_review(key, binding, report, can_secret):
+    now = int(time.time())
+    ticket = jwt.encode(
+        {**binding, "iss": REVIEW_AUDIENCE, "aud": REVIEW_AUDIENCE, "kind": report["kind"],
+         "iat": now, "exp": now + 300, "jti": uuid4().hex},
+        key, algorithm="RS256",
+    )
+    return JSONResponse(status_code=409, content={
+        "code": "CONFIRM_REQUIRED", "type": report["kind"],
+        "phone_count": report.get("phones", 0), "email_count": report.get("emails", 0),
+        "can_confidential": can_secret, "confirmation": ticket,
+    })
+
+
 def register_document_routes(app, current, api, settings, store=None):
     def endpoint_id(route):
         return sha256(api.address("E", route).encode()).hexdigest()
@@ -40,6 +75,8 @@ def register_document_routes(app, current, api, settings, store=None):
         u: Annotated[User, Depends(current)],
         department: Annotated[str | None, Form()] = None,
         classification: Annotated[str, Form()] = "unclassified",
+        action: Annotated[str | None, Form()] = None,
+        confirmation: Annotated[str | None, Form(max_length=4096)] = None,
         idempotency_key: Annotated[str | None, Header(
             pattern=r"^[a-zA-Z0-9._-]{1,128}$"
         )] = None,
@@ -50,7 +87,44 @@ def register_document_routes(app, current, api, settings, store=None):
         if file.content_type != "application/pdf":
             raise HTTPException(415, "PDF_REQUIRED")
         raw = file.file.read(PDF_LIMIT + 1)
-        route, grade = pdf_route(u, dept, grade, raw, inspect_pdf(raw), settings)
+        if (action or confirmation) and (
+            grade != "general" or action not in ("confidential", "redact") or not confirmation
+        ):
+            raise HTTPException(422, "INVALID_PDF_DECISION")
+
+        if grade != "general":
+            # 미분류 및 명시적 기밀 등록은 기존 처리 경로 유지
+            restricted = inspect_pdf(raw)
+        else:
+            can_secret = allowed(u, "document:read_confidential")
+            binding = {
+                "sub": u.user_id, "dept": dept, "clearance": u.clearance,
+                "digest": sha256(raw).hexdigest(), "key": idempotency_key, "grade": grade,
+            }
+            if action:
+                claims = review_claims(api.services.key, confirmation, binding)
+                if action == "redact" and claims["kind"] != "contacts":
+                    raise HTTPException(403, "DENIED")
+                if action == "confidential" and not can_secret:
+                    raise HTTPException(403, "DENIED")
+                idempotency_key = idempotency_key or claims["jti"]
+
+            # 확정 요청도 원본 전체를 다시 검사한다. 마스킹은 격리된 작업자에서만 수행한다.
+            report, output = scan_pdf(raw, "redact" if action == "redact" else "review")
+            if action:
+                if report["kind"] != claims["kind"]:
+                    raise HTTPException(409, "PDF_REVIEW_EXPIRED")
+                if action == "redact":
+                    raw = output
+                else:
+                    grade = "confidential"
+            elif report["kind"] != "clear":
+                # E 호출 및 등록 기록 생성 전 확인 단계
+                return request_review(api.services.key, binding, report, can_secret)
+            restricted = grade == "confidential"
+
+        # 최종 바이트로 기존 권한 검사, 승인 해시 대조와 E 요청 서명 수행
+        route, grade = pdf_route(u, dept, grade, raw, restricted, settings)
         target = endpoint_id(route)
         with database(settings.document_db) as db:
             reg = api.register(u, route, grade, raw, idempotency_key)

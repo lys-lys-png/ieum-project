@@ -1,4 +1,5 @@
 # 합성 예시 탐지기. 정규식 미탐지는 외부 전송 허가의 근거가 아니다.
+import json
 import re
 import unicodedata
 
@@ -108,7 +109,7 @@ def protect_answer(text, evidence):
 PDF_LIMIT = 10 * 1024 * 1024
 
 
-def inspect_pdf(data):
+def scan_pdf(data, mode="review"):
     if len(data) > PDF_LIMIT:
         raise HTTPException(413, "PDF_TOO_LARGE")
 
@@ -119,7 +120,7 @@ def inspect_pdf(data):
         raise HTTPException(503, "PDF_BUSY")
     try:
         child = subprocess.run(
-            [sys.executable, "-I", "-B", str(Path(__file__).with_name("pdf_check.py"))],
+            [sys.executable, "-I", "-B", str(Path(__file__).with_name("pdf_check.py")), mode],
             input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=7, env={}, check=True,
         )
@@ -127,9 +128,24 @@ def inspect_pdf(data):
         raise HTTPException(422, "INVALID_PDF") from None
     finally:
         _workers.release()
-    status = child.stdout.strip()
-    if status == b"credentials":
+    header, separator, payload = child.stdout.partition(b"\n")
+    try:
+        report = json.loads(header)
+        kind = report["kind"]
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(422, "INVALID_PDF") from None
+    if kind == "credentials":
         raise HTTPException(403, "CREDENTIAL_DETECTED")
-    if status not in (b"restricted", b"clear"):
+    if not separator or kind not in ("clear", "restricted", "contacts"):
+        raise HTTPException(422, "PDF_REDACTION_FAILED" if mode == "redact" else "INVALID_PDF")
+    if mode == "redact":
+        if kind != "contacts" or not payload.startswith(b"%PDF-") or len(payload) > PDF_LIMIT:
+            raise HTTPException(422, "PDF_REDACTION_FAILED")
+    elif payload:
         raise HTTPException(422, "INVALID_PDF")
-    return status == b"restricted"
+    return report, payload
+
+
+def inspect_pdf(data):
+    # Keep existing classification rules for explicitly confidential/unclassified files.
+    return scan_pdf(data, "legacy")[0]["kind"] == "restricted"

@@ -1,5 +1,6 @@
-"""One PDF per worker process. stdin contains the PDF, stdout only the classification."""
+"""Isolated worker. Reply with a JSON line and, only on request, the new PDF."""
 
+import json
 import re
 import resource
 import sys
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pymupdf  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from gateway.dlp import PDF_LIMIT, reject_credentials, sensitive  # noqa: E402
+from gateway.pdf_redact import filter_page, rebuild  # noqa: E402
 
 ACTIVE = re.compile(
     r"/(?:JS|JavaScript|OpenAction|AA|Launch|EmbeddedFile|EmbeddedFiles|"
@@ -22,7 +24,7 @@ ACTIVE = re.compile(
 )
 
 
-def inspect(data):
+def inspect(data, mode):
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         if (
             doc.needs_pass
@@ -31,24 +33,44 @@ def inspect(data):
             or doc.embfile_count()
             or doc.xref_length() > 50000
         ):
-            return "invalid"
+            raise ValueError("invalid")
         for number in range(1, doc.xref_length()):
             if ACTIVE.search(doc.xref_object(number)):
-                return "unsafe"
+                raise ValueError("unsafe")
         restricted = False
+        pages = []
+        phones = emails = 0
         for page in doc:
             text = page.get_text().strip()
-            reject_credentials(text)
-            if not text or sensitive(text):
-                restricted = True
-        return "restricted" if restricted else "clear"
+            if mode == "legacy":
+                reject_credentials(text)
+                restricted |= not text or sensitive(text)
+                continue
+            clean, phone_count, email_count, private = filter_page(text)
+            restricted |= private
+            phones += phone_count
+            emails += email_count
+            if mode == "redact":
+                pages.append(clean)
+        if restricted:
+            return {"kind": "restricted"}, b""
+        if not (phones or emails):
+            return {"kind": "clear"}, b""
+        result = {"kind": "contacts", "phones": phones, "emails": emails}
+        if mode != "redact":
+            return result, b""
+        output = rebuild(pages)
+        if inspect(output, "review")[0]["kind"] != "clear":
+            raise ValueError("verification failed")
+        return result, output
 
 
 if __name__ == "__main__":
     try:
-        result = inspect(sys.stdin.buffer.read(PDF_LIMIT + 1))
+        mode = sys.argv[1]
+        header, payload = inspect(sys.stdin.buffer.read(PDF_LIMIT + 1), mode)
     except HTTPException:
-        result = "credentials"
+        header, payload = {"kind": "credentials"}, b""
     except Exception:
-        result = "invalid"
-    print(result)
+        header, payload = {"kind": "invalid"}, b""
+    sys.stdout.buffer.write(json.dumps(header).encode("ascii") + b"\n" + payload)

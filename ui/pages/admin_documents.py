@@ -67,27 +67,77 @@ def show_registrations():
 if deleted := st.session_state.pop("deleted_document", None):
     st.success(f"검색 대상에서 제외했습니다. 문서 ID · {deleted}")
 if st.toggle("내 등록 문서 목록 및 삭제", key="show_documents"):
+    st.session_state.pop("pdf_confirm", None)
     show_registrations()
     st.stop()
 
 file = st.file_uploader("PDF 선택 · 최대 10 MiB", type=["pdf"], key="pdf_upload")
 grade = st.radio("등급 요청", list(GRADES), format_func=GRADES.get)
 st.caption("일반을 선택해도 보안 검사를 통과하고 사전 승인된 PDF만 외부에서 처리합니다.")
-if st.button("문서 등록", disabled=file is None):
-    st.session_state.pop("job", None)
-    upload = (file.file_id, grade)
-    if st.session_state.get("upload") != upload:
-        st.session_state.upload = upload
-        st.session_state.upload_key = uuid4().hex
-    st.session_state.job = call(
-        "POST",
-        "/documents",
-        headers={"Idempotency-Key": st.session_state.upload_key},
-        data={"classification": grade},
+state = st.session_state
+if state.pop("pdf_review_reset", False):
+    st.warning("확인이 만료되었거나 파일이 바뀌었습니다. 문서 등록을 다시 눌러 주세요.")
+selection = (file.file_id, grade) if file is not None else None
+if state.get("upload") != selection:
+    state.pop("pdf_confirm", None)
+    state.upload = selection
+    state.upload_key = uuid4().hex
+
+
+def submit_document(action=None):
+    fields = {"classification": grade}
+    if action:
+        fields.update(action=action, confirmation=state.pdf_confirm["confirmation"])
+    for name in ("job", "job_grade", "poll"):
+        state.pop(name, None)
+    result = call(
+        "POST", "/documents",
+        headers={"Idempotency-Key": state.upload_key},
+        data=fields,
         files={"file": ("document.pdf", file.getvalue(), "application/pdf")},
     )
-    st.session_state.job_grade = st.session_state.job.get("classification", grade)
-    st.session_state.document_page = 0
+    if result.get("code") == "CONFIRM_REQUIRED":
+        state.pdf_confirm = result
+    else:
+        state.pop("pdf_confirm", None)
+        state.job = result
+        state.job_grade = result.get("classification", grade)
+        state.document_page = 0
+    st.rerun()
+
+
+review = state.get("pdf_confirm")
+if review and file is not None and grade == "general":
+    contacts = review["type"] == "contacts"
+    if contacts:
+        labels = []
+        if review["phone_count"]:
+            labels.append(f"전화번호 {review['phone_count']}건")
+        if review["email_count"]:
+            labels.append(f"이메일 {review['email_count']}건")
+        st.warning("파일에 " + ", ".join(labels) + "이 포함되어 있습니다.")
+        st.caption("마스킹 시 연락처를 지운 텍스트로 새 PDF를 만듭니다. 그림과 원본 서식은 제외됩니다.")
+    else:
+        st.warning("민감정보가 포함되어 있거나 내용을 확인할 수 없는 페이지가 있습니다.")
+
+    decision = None
+    if contacts and st.button("마스킹 후 일반 등록"):
+        decision = "redact"
+    if review.get("can_confidential") is True and user.get("clearance") == "confidential":
+        if st.button("기밀 문서로 등록"):
+            decision = "confidential"
+    else:
+        st.info("현재 계정에는 기밀 문서 등록 권한이 없습니다.")
+    if st.button("취소"):
+        state.pop("pdf_confirm", None)
+        st.rerun()
+    if decision:
+        submit_document(decision)
+    st.stop()
+
+if st.button("문서 등록", disabled=file is None):
+    submit_document()
+
 
 @st.fragment(run_every=3)
 def progress(job):

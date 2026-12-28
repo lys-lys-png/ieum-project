@@ -16,13 +16,15 @@ def call(method, path, *, cleanup=False, **options):
             required("GATEWAY_URL"),
             cluster_http_host=os.getenv("GATEWAY_HTTP_HOST", ""),
         )
+        # The PDF inspector has its own 7-second timeout before the E request.
+        extra = 12 if method == "POST" and path == "/documents" else 5
         r = httpx.request(
             method,
             url + path,
             headers=headers,
             trust_env=False,
             follow_redirects=False,
-            timeout=seconds(os.getenv("REQUEST_TIMEOUT", "10")) + 5,
+            timeout=seconds(os.getenv("REQUEST_TIMEOUT", "10")) + extra,
             **options,
         )
         data = r.json()
@@ -35,6 +37,11 @@ def call(method, path, *, cleanup=False, **options):
         return data if r.is_success else None
     if r.status_code == 401:
         require_relogin()
+    if (method == "POST" and path == "/documents" and r.status_code == 409
+            and isinstance(data, dict) and data.get("code") == "CONFIRM_REQUIRED"
+            and data.get("type") in ("contacts", "restricted")
+            and data.get("confirmation")):
+        return data
     if not r.is_success:
         error = data.get("error") if isinstance(data, dict) else None
         code = error.get("code") if isinstance(error, dict) else None
@@ -50,6 +57,17 @@ def call(method, path, *, cleanup=False, **options):
             502: "하위 서비스 인증 또는 응답 형식을 확인하세요.",
             503: "서비스 연결 또는 설정을 확인하세요.",
         }
+        if path == "/documents" and method == "POST":
+            if code == "PDF_REVIEW_EXPIRED":
+                st.session_state.pop("pdf_confirm", None)
+                st.session_state.pdf_review_reset = True
+                st.rerun()
+            elif code == "PDF_REDACTION_FAILED":
+                reason[422] = "마스킹 결과를 검증하지 못했습니다. 등록을 중단했습니다."
+            elif code == "CREDENTIAL_DETECTED":
+                reason[403] = "인증정보가 포함된 파일입니다. 인증정보를 제거한 뒤 다시 등록하세요."
+            elif code == "INVALID_PDF":
+                reason[422] = "파일을 안전하게 검사할 수 없어 등록을 중단했습니다."
         if path.startswith("/chat"):
             reason[409] = "대화 상태가 변경됐거나 근거가 만료됐습니다. 새로고침 후 다시 확인하세요."
             reason[413] = "선택한 근거의 양을 줄여 주세요."

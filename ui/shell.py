@@ -39,6 +39,8 @@ def render():
             "job_grade",
             "attachment",
             "pdf_upload",
+            "pdf_confirm",
+            "pdf_review_reset",
             "document_page",
             "show_documents",
             "deleted_document",

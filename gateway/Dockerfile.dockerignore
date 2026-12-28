@@ -14,3 +14,4 @@
 !gateway/chat_store.py
 !gateway/secure_chat.py
 !gateway/pdf_check.py
+!gateway/pdf_redact.py

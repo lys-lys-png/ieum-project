@@ -77,6 +77,15 @@ def test_signed_approval_and_document_lifecycle(
             data={"classification": grade, "external_approved": str(not approved).lower()},
             files={"file": ("upload.pdf", raw, "application/pdf")},
         )
+        if sensitive:
+            assert reply.status_code == 409 and not calls
+            assert reply.json()["code"] == "CONFIRM_REQUIRED"
+            reply = client.post(
+                "/documents", headers=headers | {"Idempotency-Key": "key-123"},
+                data={"classification": grade, "action": "confidential",
+                      "confirmation": reply.json()["confirmation"]},
+                files={"file": ("upload.pdf", raw, "application/pdf")},
+            )
         assert reply.status_code == 202
         assert reply.json()["external_approved"] is approved
         assert reply.json()["classification"] == expected
