@@ -14,7 +14,7 @@ from rag.schemas import (
 from rag.retrieval.repository import VectorRepository
 from rag.providers.embedding import EmbeddingProvider
 from rag.providers.llm import BaseLLMProvider, get_llm_provider
-from rag.providers.prompt import SYSTEM_PROMPT, build_user_prompt
+from rag.providers.prompt import SYSTEM_PROMPT, build_user_prompt_with_meta
 from rag.aws_tools.dispatcher import AwsOpsDispatcher
 from rag.metrics import RAG_LATENCY, RAG_REQUESTS, RAG_RETRIEVED_CHUNKS
 
@@ -100,16 +100,6 @@ class RagService:
         if req.include_ops and settings.ROUTE_MODE == "general" and user.role == "ADMIN":
             ops_evidence = self.aws_ops.get_summary()
 
-        used_ref_ids = None
-        if refs is not None:
-            seen = set()
-            used_ref_ids = []
-            for item in refs:
-                eid = str(item.get("evidence_id", "")).strip()
-                if eid and eid not in seen:
-                    seen.add(eid)
-                    used_ref_ids.append(eid)
-
         # 근거 부족 시 LLM 호출 없이 빈 sources 배열과 안내 문구 반환
         if not valid_rows and not refs:
             elapsed = time.perf_counter() - t0
@@ -121,9 +111,10 @@ class RagService:
                 sources=[],
                 ops_evidence=ops_evidence,
                 request_id=eff_req_id,
+                reference_sources=[] if refs is not None else None,
             )
 
-        user_prompt = build_user_prompt(
+        user_prompt, included_rows, included_ref_ids = build_user_prompt_with_meta(
             req.question,
             valid_rows,
             ops_evidence=ops_evidence or None,
@@ -131,13 +122,15 @@ class RagService:
             history=req.history,
             attachment=req.attachment,
         )
+        used_ref_ids = included_ref_ids if refs is not None else None
+
         try:
             answer_text = self.llm.generate(SYSTEM_PROMPT, user_prompt)
         except Exception:
             elapsed = time.perf_counter() - t0
             RAG_LATENCY.labels(route_mode=settings.ROUTE_MODE, stage="total").observe(elapsed)
             RAG_REQUESTS.labels(route_mode=settings.ROUTE_MODE, status="error").inc()
-            self._log_event(eff_req_id, "error", len(valid_rows), elapsed)
+            self._log_event(eff_req_id, "error", len(included_rows), elapsed)
             raise HTTPException(status_code=503, detail="SERVICE_UNAVAILABLE")
 
         sources = [
@@ -147,7 +140,7 @@ class RagService:
                 page=r["page"],
                 chunk_id=r["chunk_id"],
             )
-            for r in valid_rows
+            for r in included_rows
         ]
 
         elapsed = time.perf_counter() - t0
