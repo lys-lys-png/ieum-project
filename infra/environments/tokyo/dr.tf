@@ -1,7 +1,12 @@
-variable "dr_snapshot_arn" {
+variable "seoul_rds_source_arn" {
   type        = string
-  description = "ARN of a PostgreSQL DB snapshot copied into the Tokyo region. Leave null to create a fresh database."
-  default     = null
+  description = "ARN of the Seoul RDS primary instance"
+}
+
+
+variable "tokyo_rds_kms_key_arn" {
+  type        = string
+  description = "KMS key ARN for the encrypted Tokyo RDS replica"
 }
 
 output "documents_bucket_name" {

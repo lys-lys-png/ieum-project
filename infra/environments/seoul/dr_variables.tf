@@ -1,16 +1,16 @@
 variable "rds_backup_retention_days" {
   type        = number
-  description = "Days to retain automated backups of the Seoul RDS instance. Zero disables automatic backups."
-  default     = 0
+  description = "Automated backup retention days for Seoul RDS."
+  default     = 1
   nullable    = false
 
   validation {
     condition = (
-      var.rds_backup_retention_days >= 0 &&
+      var.rds_backup_retention_days >= 1 &&
       var.rds_backup_retention_days <= 35 &&
       floor(var.rds_backup_retention_days) == var.rds_backup_retention_days
     )
-    error_message = "Set rds_backup_retention_days to a whole number between 0 and 35."
+    error_message = "Set rds_backup_retention_days between 1 and 35."
   }
 }
 

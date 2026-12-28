@@ -19,4 +19,9 @@
 # certificate_arn = ""
 
 # Set this to the ARN of a PostgreSQL snapshot copied into Tokyo to restore it.
-# dr_snapshot_arn = null
+# seoul_rds_source_arn   = "서울 RDS ARN"
+# tokyo_rds_kms_key_arn  = "도쿄 KMS Key ARN"
+
+# Cross-region RDS Read Replica settings
+# seoul_rds_source_arn  = ""
+# tokyo_rds_kms_key_arn = ""

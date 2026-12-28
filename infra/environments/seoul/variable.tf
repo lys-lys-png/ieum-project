@@ -80,3 +80,10 @@ variable "document_database_secret_arn" {
   type        = string
   description = "Database secret ARN for Document API and Worker"
 }
+
+variable "rds_master_password" {
+  type        = string
+  description = "Master password for Seoul RDS."
+  sensitive   = true
+  ephemeral   = true
+}
