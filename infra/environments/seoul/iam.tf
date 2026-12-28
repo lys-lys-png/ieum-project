@@ -155,7 +155,9 @@ resource "aws_iam_role_policy" "document" {
         Effect = "Allow"
 
         Action = [
-          "s3:PutObject"
+          "s3:PutObject",
+          "s3:DeleteObject",
+          "s3:DeleteObjectVersion"
         ]
 
         Resource = "${aws_s3_bucket.documents.arn}/*"
@@ -212,7 +214,8 @@ resource "aws_iam_role_policy" "worker" {
         Effect = "Allow"
 
         Action = [
-          "s3:GetObject"
+          "s3:GetObject",
+          "s3:GetObjectVersion"
         ]
 
         Resource = "${aws_s3_bucket.documents.arn}/*"
@@ -306,5 +309,19 @@ resource "aws_iam_role_policy" "github_actions_ecr" {
         ]
       }
     ]
+  })
+}
+
+resource "aws_iam_role_policy" "ecs_execution_document_secret" {
+  name = "${var.project_name}-${var.environment}-ecs-document-secret"
+  role = aws_iam_role.ecs_execution.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "secretsmanager:GetSecretValue"
+      Resource = var.document_database_secret_arn
+    }]
   })
 }

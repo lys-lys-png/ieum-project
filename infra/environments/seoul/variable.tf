@@ -75,3 +75,8 @@ variable "rag_gateway_jwks_url" {
 variable "rag_database_secret_arn" {
   type = string
 }
+
+variable "document_database_secret_arn" {
+  type        = string
+  description = "Database secret ARN for Document API and Worker"
+}

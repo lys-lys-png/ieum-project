@@ -68,9 +68,18 @@ jobs:
         run: python -m pytest -q tests
 
       - name: Build Docker image
+        env:
+          SERVICE: ${{ inputs.service }}
         run: |
+          case "$SERVICE" in
+            rag-api) DOCKERFILE="Dockerfile" ;;
+            document-api) DOCKERFILE="Dockerfile.api" ;;
+            document-worker) DOCKERFILE="Dockerfile.worker" ;;
+            *) exit 1 ;;
+          esac
+
           docker build \
-            -f "$SERVICE_DIR/Dockerfile" \
+            -f "$SERVICE_DIR/$DOCKERFILE" \
             -t "ieum-ci:${GITHUB_SHA}" \
             "$SERVICE_DIR"
       - name: Run Trivy vulnerability scan

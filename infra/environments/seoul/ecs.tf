@@ -127,6 +127,20 @@ resource "aws_ecs_task_definition" "document_api" {
           protocol      = "tcp"
         }
       ]
+      environment = [
+        for name, value in {
+          STORAGE_BACKEND = "s3"
+          AWS_REGION      = var.aws_region
+          S3_BUCKET       = aws_s3_bucket.documents.id
+          SQS_QUEUE_URL   = aws_sqs_queue.document.url
+        } : { name = name, value = value }
+      ]
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = var.document_database_secret_arn
+        }
+      ]
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -164,6 +178,7 @@ resource "aws_ecs_service" "document_api" {
   depends_on = [
     aws_lb_listener_rule.document,
     aws_lb_listener_rule.jobs,
+    aws_iam_role_policy.ecs_execution_document_secret,
   ]
 }
 
@@ -183,6 +198,24 @@ resource "aws_ecs_task_definition" "document_worker" {
       image     = var.worker_image_uri
       essential = true
 
+
+      environment = [
+        for name, value in {
+          STORAGE_BACKEND             = "s3"
+          AWS_REGION                  = var.aws_region
+          S3_BUCKET                   = aws_s3_bucket.documents.id
+          SQS_QUEUE_URL               = aws_sqs_queue.document.url
+          BEDROCK_EMBEDDING_MODEL_ARN = var.bedrock_embedding_model_arn
+          BEDROCK_DIMENSIONS          = "1024"
+        } : { name = name, value = value }
+      ]
+
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = var.document_database_secret_arn
+        }
+      ]
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -211,4 +244,8 @@ resource "aws_ecs_service" "document_worker" {
     security_groups  = [aws_security_group.worker.id]
     assign_public_ip = false
   }
+
+  depends_on = [
+    aws_iam_role_policy.ecs_execution_document_secret,
+  ]
 }

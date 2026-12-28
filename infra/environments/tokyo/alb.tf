@@ -91,7 +91,7 @@ resource "aws_lb_listener_rule" "rag" {
 
   condition {
     path_pattern {
-      values = ["/chat"]
+      values = ["/chat", "/ops/summary", "/rag/evidence/resolve"]
     }
   }
 }

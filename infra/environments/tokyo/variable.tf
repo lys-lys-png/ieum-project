@@ -52,3 +52,35 @@ variable "certificate_arn" {
   type        = string
   description = "ARN of the ACM certificate issued in Tokyo for the internal ALB HTTPS listener."
 }
+
+variable "rag_image_uri" {
+  type = string
+}
+
+variable "document_image_uri" {
+  type = string
+}
+
+variable "worker_image_uri" {
+  type = string
+}
+
+variable "bedrock_model_arns" {
+  type = list(string)
+}
+
+variable "bedrock_embedding_model_arn" {
+  type = string
+}
+
+variable "rag_gateway_jwks_url" {
+  type = string
+}
+
+variable "rag_database_secret_arn" {
+  type = string
+}
+
+variable "document_database_secret_arn" {
+  type = string
+}
