@@ -1,0 +1,86 @@
+#!/bin/bash
+set -euo pipefail
+
+# ========================================
+# HAProxy 설치
+# ========================================
+dnf install -y haproxy
+
+# ========================================
+# 터널 전용 SSH 계정 생성
+# ========================================
+useradd -m -s /sbin/nologin ieum-tunnel
+
+install -d -m 700 \
+  -o ieum-tunnel \
+  -g ieum-tunnel \
+  /home/ieum-tunnel/.ssh
+
+# ========================================
+# B의 SSH 공개키 등록
+# ========================================
+{
+  printf 'restrict,port-forwarding,permitlisten="127.0.0.1:14443" '
+  printf '%s' '${tunnel_public_key_b64}' | base64 -d
+  printf '\n'
+} > /home/ieum-tunnel/.ssh/authorized_keys
+
+chown ieum-tunnel:ieum-tunnel \
+  /home/ieum-tunnel/.ssh/authorized_keys
+
+chmod 600 /home/ieum-tunnel/.ssh/authorized_keys
+
+# ========================================
+# SSH 터널 권한 제한
+# ========================================
+cat >> /etc/ssh/sshd_config <<'EOF'
+
+Match User ieum-tunnel
+    AuthenticationMethods publickey
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AllowTcpForwarding remote
+    AllowStreamLocalForwarding no
+    GatewayPorts no
+    PermitListen 127.0.0.1:14443
+    PermitTTY no
+    PermitTunnel no
+    PermitUserRC no
+    X11Forwarding no
+    AllowAgentForwarding no
+    MaxSessions 0
+EOF
+
+sshd -t
+systemctl reload sshd
+
+# ========================================
+# HAProxy TCP 프록시 설정
+# ========================================
+cat > /etc/haproxy/haproxy.cfg <<'EOF'
+global
+    maxconn 128
+    user haproxy
+    group haproxy
+
+defaults
+    mode tcp
+    timeout connect 5s
+    timeout client 1h
+    timeout server 1h
+
+frontend demo_https
+    bind 0.0.0.0:443
+    default_backend pc1_traefik
+
+backend pc1_traefik
+    server pc1 127.0.0.1:14443
+EOF
+
+# ========================================
+# HAProxy 검증 및 실행
+# ========================================
+haproxy -c -f /etc/haproxy/haproxy.cfg
+
+systemctl enable --now haproxy
