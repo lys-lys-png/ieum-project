@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: app
+spec:
+  template:
+    spec:
+      containers:
+      - name: ui
+        volumeMounts:
+        - name: streamlit-auth
+          mountPath: /app/.streamlit/secrets.toml
+          subPath: secrets.toml
+          readOnly: true
+      volumes:
+      - name: streamlit-auth
+        secret:
+          secretName: ieum-ui-auth

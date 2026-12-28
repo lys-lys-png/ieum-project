@@ -19,7 +19,7 @@ spec:
         runAsGroup: 10001
       containers:
       - name: ui
-        image: ieum-ui:a09c8a4
+        image: ieum-ui:29f8649
         imagePullPolicy: Never
         ports:
         - containerPort: 8501

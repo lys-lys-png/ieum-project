@@ -11,3 +11,5 @@ resources:
 - gateway.yaml
 - ui.yaml
 - gateway-jwks-policy.yaml
+patches:
+- path: ui-auth-mount.yaml
