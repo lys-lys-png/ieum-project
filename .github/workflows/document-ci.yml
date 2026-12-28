@@ -1,0 +1,42 @@
+name: Document backend
+on:
+  pull_request:
+    paths: ['document_backend/**', '.github/workflows/document-ci.yml']
+  push:
+    paths: ['document_backend/**', '.github/workflows/document-ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: document_backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-test.txt
+      - run: python -m pytest -q -rs
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:ci@localhost/postgres
+          DATABASE_URL: postgresql://postgres:ci@localhost/postgres
+          AWS_EC2_METADATA_DISABLED: 'true'
+      - run: docker build -f Dockerfile.api -t document-api:ci .
+      - run: docker build -f Dockerfile.worker -t document-worker:ci .
+      - name: Check API health and worker imports offline
+        run: |
+          docker run --rm --network none document-api:ci python -c "from fastapi.testclient import TestClient; from app.main import app; assert TestClient(app).get('/health').json() == {'status':'ok'}"
+          docker run --rm --network none document-worker:ci python -c "import worker.main, scripts.preflight, scripts.reindex"

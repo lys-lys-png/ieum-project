@@ -1,0 +1,7 @@
+*
+!app/
+!app/**
+!collectors/
+!collectors/**
+!requirements.txt
+**/__pycache__

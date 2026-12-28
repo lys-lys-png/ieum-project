@@ -1,0 +1,58 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ieum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ieum
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ieum"]
+      interval: 3s
+      retries: 20
+  migrate:
+    profiles: [internal]
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment: &db_env
+      DATABASE_URL: "host=db dbname=ieum user=ieum"
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    command: ["python", "migrate.py"]
+  api:
+    profiles: [internal]
+    build: {context: ., dockerfile: Dockerfile.api}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *db_env
+      STORAGE_BACKEND: minio
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-0}
+      PURGE_ORIGINAL: ${PURGE_ORIGINAL:-0}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+      DEPARTMENTS: ${DEPARTMENTS:-HR,Finance}
+    ports: ["127.0.0.1:8000:8000"]
+  worker:
+    profiles: [internal]
+    build: {context: ., dockerfile: Dockerfile.worker}
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *db_env
+      STORAGE_BACKEND: minio
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
+      MINIO_ACCESS_KEY: ${MINIO_WORKER_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_WORKER_SECRET_KEY:-}
+      MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-0}
+    volumes: ["${E5_DIR:-./models/e5}:/models/e5:ro"]
+    command: ["python", "-m", "worker.main"]
+volumes:
+  pgdata: {}
