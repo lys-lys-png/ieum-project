@@ -24,6 +24,31 @@ ACTIVE = re.compile(
 )
 
 
+def blank_page(page):
+    """Only absent content or a known non-painting PDF prologue is blank."""
+    doc = page.parent
+    if doc.xref_get_key(page.xref, "Annots")[0] != "null":
+        return False
+    kind, value = doc.xref_get_key(page.xref, "Contents")
+    if kind == "null" or (kind == "array" and value == "[]"):
+        return True
+    streams = page.get_contents()
+    if len(streams) != 1 or not doc.xref_is_stream(streams[0]):
+        return False
+    stream = streams[0]
+    content = doc.xref_stream(stream)
+    if not content:
+        # Never interpret a failed decode as evidence of a blank page.
+        return (doc.xref_get_key(stream, "Filter")[0] == "null"
+                and doc.xref_get_key(stream, "Length") == ("int", "0")
+                and doc.xref_stream_raw(stream) == b"")
+    # ReportLab emits a transform and initial font on an otherwise empty page.
+    # Unknown operators, including images and vector paths, require review.
+    return len(content) <= 256 and content.split() in (
+        [], b"1 0 0 1 0 0 cm BT /F1 12 Tf 14.4 TL ET".split()
+    )
+
+
 def inspect(data, mode):
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         if (
@@ -38,6 +63,7 @@ def inspect(data, mode):
             if ACTIVE.search(doc.xref_object(number)):
                 raise ValueError("unsafe")
         restricted = False
+        has_text = False
         pages = []
         phones = emails = 0
         for page in doc:
@@ -46,13 +72,18 @@ def inspect(data, mode):
                 reject_credentials(text)
                 restricted |= not text or sensitive(text)
                 continue
+            if not text and blank_page(page):
+                if mode == "redact":
+                    pages.append(None)
+                continue
+            has_text |= bool(text)
             clean, phone_count, email_count, private = filter_page(text)
             restricted |= private
             phones += phone_count
             emails += email_count
             if mode == "redact":
                 pages.append(clean)
-        if restricted:
+        if restricted or (mode != "legacy" and not has_text):
             return {"kind": "restricted"}, b""
         if not (phones or emails):
             return {"kind": "clear"}, b""

@@ -65,7 +65,7 @@ def test_contacts(env, clearance, monkeypatch):
         assert "010-" not in text and "staff@" not in text
 
 
-@pytest.mark.parametrize("text", ["기밀 자료", "000000-0000000", ""])
+@pytest.mark.parametrize("text", ["기밀 자료", "000000-0000000", "\ufffd"])
 def test_mixed_or_unreadable(env, text):
     raw = pdf("name@example.org", text)
     data = send(env, raw).json()
@@ -194,3 +194,93 @@ def test_only_final_bytes_can_be_approved(env, tmp_path, approved):
         assert result.json()["external_approved"] is approved
     host = "external-e.invalid" if approved else "internal-e.invalid"
     assert env.calls == [(host, "/documents")]
+
+
+def test_blank_page_keeps_general_document_intact(env, monkeypatch):
+    raw = pdf("안내", "", "국내 출장비 규정")
+    sent = []
+    register = Downstream.register
+
+    def record(self, user, route, grade, content, key):
+        sent.append(content)
+        return register(self, user, route, grade, content, key)
+
+    monkeypatch.setattr(Downstream, "register", record)
+    result = send(env, raw, "general")
+    assert result.status_code == 202
+    assert result.json()["classification"] == "general"
+    assert not result.json()["external_approved"]
+    assert sent == [raw]
+
+
+def test_blank_page_survives_contact_redaction():
+    from gateway.dlp import scan_pdf
+
+    raw = pdf("staff@example.org", "", "출장 규정")
+    report, masked = scan_pdf(raw, "redact")
+    assert report["kind"] == "contacts"
+    with pymupdf.open(stream=masked, filetype="pdf") as doc:
+        assert len(doc) == 3 and not doc[1].get_text()
+        assert "[EMAIL]" in doc[0].get_text() and "출장 규정" in doc[2].get_text()
+
+
+@pytest.mark.parametrize("kind", ["image", "drawing", "annotation", "all-blank"])
+def test_unreadable_pages_still_require_review(env, kind):
+    with pymupdf.open() as doc:
+        if kind != "all-blank":
+            doc.new_page().insert_text((30, 40), "intro")
+        page = doc.new_page()
+        if kind == "image":
+            image = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 8, 8), False)
+            image.clear_with(120)
+            page.insert_image((10, 10, 100, 100), pixmap=image)
+        elif kind == "drawing":
+            page.draw_line((10, 10), (100, 100))
+        elif kind == "annotation":
+            page.add_text_annot((10, 10), "not blank")
+        raw = doc.tobytes()
+    result = send(env, raw, "general")
+    assert result.status_code == 409 and result.json()["type"] == "restricted"
+    assert not env.calls
+
+
+def test_blank_page_does_not_end_inspection(env):
+    result = send(env, pdf("안내", "", "기밀 자료"), "general")
+    assert result.status_code == 409 and result.json()["type"] == "restricted"
+    assert not env.calls
+
+
+def test_empty_content_stream_is_blank(env):
+    with pymupdf.open(stream=pdf("intro", "", "last"), filetype="pdf") as doc:
+        stream = doc.get_new_xref()
+        doc.update_object(stream, "<<>>")
+        doc.update_stream(stream, b"")
+        doc[1].set_contents(stream)
+        raw = doc.tobytes()
+    assert send(env, raw, "general").status_code == 202
+
+
+def test_demo_approvals_are_exact(env, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gateway.main import production
+
+    demo = Path(__file__).resolve().parents[1] / "demo" / "hr"
+    questions = (demo / "questions.txt").read_text(encoding="utf-8").splitlines()
+    pdfs = sorted(demo.glob("*.pdf"))
+    assert len(questions) == len(pdfs) == 3
+    for kind, values in (("questions", [q.encode() for q in questions]),
+                         ("pdfs", [p.read_bytes() for p in pdfs])):
+        path = demo / "approvals" / (kind + ".sha256")
+        assert path.read_text().splitlines() == [sha256(v).hexdigest() for v in values]
+        monkeypatch.setenv("APPROVED_" + kind.upper() + "_FILE", str(path))
+    with TestClient(production()) as client:
+        caller = SimpleNamespace(client=client, headers=env.headers)
+        for question in questions:
+            result = client.post("/chat", headers=env.headers("employee", "HR", "general"),
+                                 json={"question": question})
+            assert result.status_code == 200
+        assert env.calls == [("external-d.invalid", "/chat")] * 3
+        # The third fixture contains ReportLab's empty second page.
+        result = send(caller, pdfs[2].read_bytes(), "general")
+        assert result.status_code == 202 and result.json()["external_approved"]
+        assert env.calls[-1] == ("external-e.invalid", "/documents")

@@ -1,0 +1,24 @@
+# Optional Kustomize patch for the isolated HR demo only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: app
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway
+          env:
+            - name: APPROVED_QUESTIONS_FILE
+              value: /run/ieum/hr-demo/questions.sha256
+            - name: APPROVED_PDFS_FILE
+              value: /run/ieum/hr-demo/pdfs.sha256
+          volumeMounts:
+            - name: hr-demo
+              mountPath: /run/ieum/hr-demo
+              readOnly: true
+      volumes:
+        - name: hr-demo
+          configMap:
+            name: ieum-hr-demo

@@ -34,6 +34,9 @@ def rebuild(pages):
     """Never copy images, metadata, links, fonts, hidden layers or old revisions."""
     with pymupdf.open() as out:
         for text in pages:
+            if text is None:  # Preserve the page number of every subsequent source.
+                out.new_page(width=595, height=842)
+                continue
             if not text.strip() or "\ufffd" in text:
                 raise ValueError("unreadable page")
             lines = []
@@ -51,6 +54,10 @@ def rebuild(pages):
     with pymupdf.open(stream=data, filetype="pdf") as check:
         for page, expected in zip(check, pages, strict=True):
             actual = page.get_text()
+            if expected is None:
+                if actual or page.get_contents():
+                    raise ValueError("blank page changed")
+                continue
             if "".join(actual.split()) != "".join(expected.split()):
                 raise ValueError("text changed")
             _, phones, emails, restricted = filter_page(actual)

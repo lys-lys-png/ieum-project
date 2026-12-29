@@ -3,6 +3,8 @@ Team IEUM - Cloud Infrastructure Project
 
 ## C · Security Gateway 및 Streamlit
 
+[HR 일반 검색 시연용 PDF 3종, 질문, 승인 목록과 배포 방법](demo/hr/README.md)
+
 [대안 ⑤ 팀별 전달 사항과 배포 순서](docs/c/option5.md) · 보안채팅과 근거 전달은 단계적으로 활성화합니다. AWS 운영 조회에는 관리자 권한과 별도 승인이 필요합니다.
 
 문서 업로드·상태·삭제는 관리자 UI에서 Gateway를 거쳐 E로 전달합니다.
