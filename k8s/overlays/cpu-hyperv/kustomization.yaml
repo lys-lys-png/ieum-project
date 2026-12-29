@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - worker.yaml
+  - ../cpu-smoke
+
+images:
+  - name: ieum-gateway
+    newTag: e98d7a9
+  - name: ieum-ui
+    newTag: e98d7a9
+  - name: ieum-rag
+    newTag: 5d8344c
+  - name: ieum-document
+    newName: ieum-document-api
+    newTag: 8c2bb85
+
+  - name: pgvector/pgvector
+    digest: sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30

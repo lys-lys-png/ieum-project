@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ieum-worker:8c2bb85
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          envFrom:
+            - secretRef:
+                name: worker-db-runtime
+          env:
+            - name: STORAGE_BACKEND
+              value: local
+            - name: STORAGE_DIR
+              value: /data/pdf
+            - name: E5_DIR
+              value: /models/e5
+            - name: WORKER_MAX_ATTEMPTS
+              value: "3"
+            - name: OMP_NUM_THREADS
+              value: "2"
+            - name: OPENBLAS_NUM_THREADS
+              value: "1"
+            - name: TOKENIZERS_PARALLELISM
+              value: "false"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: pdf
+              mountPath: /data/pdf
+              readOnly: true
+            - name: e5
+              mountPath: /models/e5
+              readOnly: true
+      volumes:
+        - name: pdf
+          persistentVolumeClaim:
+            claimName: document-pdf
+        - name: e5
+          persistentVolumeClaim:
+            claimName: document-e5

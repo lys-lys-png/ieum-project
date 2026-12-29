@@ -78,7 +78,7 @@
     },
     {
       "id": 2,
-      "title": "앱 가용 복제본 · 목표 6",
+      "title": "앱 가용 복제본 · 목표 7",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -116,7 +116,7 @@
                 "color": "orange"
               },
               {
-                "value": 6,
+                "value": 7,
                 "color": "green"
               }
             ]
