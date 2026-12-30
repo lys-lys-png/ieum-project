@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag
+  namespace: app
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: ieum-rag:5d8344c
+          imagePullPolicy: Never
+          command:
+            - python
+            - -u
+            - -c
+          args:
+            - |
+              import os
+              import time
+              import psycopg2
+
+              for attempt in range(1,61):
+                  try:
+                      conn=psycopg2.connect(
+                          os.environ["DATABASE_URL"],
+                          connect_timeout=3
+                      )
+                      with conn.cursor() as cur:
+                          cur.execute("SELECT 1")
+                          assert cur.fetchone()[0]==1
+                      conn.close()
+                      print("POSTGRES_READY")
+                      break
+                  except psycopg2.OperationalError:
+                      print("WAITING_FOR_POSTGRES",attempt)
+                      time.sleep(3)
+              else:
+                  raise SystemExit("POSTGRES_TIMEOUT")
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db-runtime
+                  key: DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
