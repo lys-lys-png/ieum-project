@@ -71,6 +71,9 @@ class RagService:
         if refs:
             if settings.ROUTE_MODE != "confidential" or req.include_ops:
                 raise HTTPException(status_code=403, detail="FORBIDDEN")
+            ref_bytes = len(json.dumps(refs, ensure_ascii=False).encode("utf-8"))
+            if ref_bytes > settings.MAX_REFERENCE_EVIDENCE_BYTES:
+                raise HTTPException(status_code=413, detail="EVIDENCE_TOO_LARGE")
 
         # 일반 경로는 항상 GENERAL만 허용, 기밀 경로는 사용자 clearance 기반 허용 등급 사용
         allowed_classes = ["GENERAL"] if settings.ROUTE_MODE == "general" else user.allowed_classifications

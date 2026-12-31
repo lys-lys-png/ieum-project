@@ -41,6 +41,7 @@ class Settings:
     LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "512"))
     LLM_TIMEOUT_SEC: float = float(os.getenv("LLM_TIMEOUT_SEC", "15.0"))
     MAX_PROMPT_CHARS: int = int(os.getenv("MAX_PROMPT_CHARS", "3200"))
+    MAX_REFERENCE_EVIDENCE_BYTES: int = int(os.getenv("MAX_REFERENCE_EVIDENCE_BYTES", "8192"))
 
     AWS_TOOLS_MODE: str = os.getenv("AWS_TOOLS_MODE", "mock").lower()
     AWS_ALLOWED_REGION: str = os.getenv("AWS_ALLOWED_REGION", "ap-northeast-2")

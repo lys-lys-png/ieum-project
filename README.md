@@ -54,7 +54,7 @@ python rag/scripts/generate_final_report.py
 - `POST /rag/evidence/resolve` : 대안 ⑤ 일반 문서 선택 구절 재검증·조회 (일반 경로 전용)
 
 ## 4. 검증 현황
-- [x] 1~4주차 독립 구현·검증 완료 (`pytest` 28/28 (Mock), 고정 평가 6종, Docker MVP, H200 스모크, Locust)
+- [x] 1~4주차 독립 구현·검증 완료 (`pytest` 29/29 (Mock), 고정 평가 6종, Docker MVP, H200 스모크, Locust)
 - [x] E(`role/e-aws-sre`) `001.sql` 및 `test_rag_contract` 검색 SQL 규격 일치 확인
 - [x] B(`role/b-onprem-gpu`) K8s `rag.yaml` · `VLLM_API_KEY` · `stream=False` 규격 반영
 - [ ] A(`role/a-cloud-dr`) · C(`role/c-app-security`) 브랜치 푸시 후 실연동 대조
