@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../gpu-hyperv
+  - proxy.yaml
+  - networkpolicies.yaml
+configMapGenerator:
+  - name: cognito-https-proxy
+    namespace: app
+    files:
+      - squid.conf
+patches:
+  - path: ui-proxy-patch.yaml

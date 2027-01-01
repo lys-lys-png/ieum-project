@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../cpu-hyperv
+- llm-to-h200.yaml
+configMapGenerator:
+- name: llm-h200-proxy
+  namespace: app
+  files:
+  - h200_proxy.py
+patches:
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: llm
+    namespace: app
+  path: llm-h200-patch.json
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: rag
+    namespace: app
+  path: rag-h200-patch.json

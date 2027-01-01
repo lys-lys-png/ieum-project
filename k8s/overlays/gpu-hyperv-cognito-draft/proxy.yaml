@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cognito-https-proxy
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cognito-https-proxy
+  template:
+    metadata:
+      labels:
+        app: cognito-https-proxy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 584792
+        runAsGroup: 584792
+        fsGroup: 584792
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: squid
+          image: docker.io/ubuntu/squid@sha256:d947886628a53acb052491c74f0ec05e0234e8c7758e0f2a0181eae8d6c12b00
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/sbin/squid-gnutls"]
+          args: ["-N", "-f", "/etc/squid/ieum/squid.conf"]
+          ports:
+            - name: connect
+              containerPort: 3128
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: connect
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/squid/ieum
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: cognito-https-proxy
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cognito-https-proxy
+  namespace: app
+spec:
+  type: ClusterIP
+  selector:
+    app: cognito-https-proxy
+  ports:
+    - name: connect
+      protocol: TCP
+      port: 3128
+      targetPort: connect

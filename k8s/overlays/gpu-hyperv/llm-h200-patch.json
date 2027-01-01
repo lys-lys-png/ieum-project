@@ -1,0 +1,110 @@
+[
+  {
+    "op": "add",
+    "path": "/spec/template/metadata/labels/ieum.ai~1backend",
+    "value": "h200"
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/command",
+    "value": [
+      "python3",
+      "-u",
+      "/opt/ieum-h200/h200_proxy.py"
+    ]
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/args",
+    "value": []
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/env",
+    "value": [
+      {
+        "name": "H200_UPSTREAM",
+        "value": "http://192.168.49.1:18002"
+      },
+      {
+        "name": "H200_TIMEOUT_SECONDS",
+        "value": "60"
+      },
+      {
+        "name": "PROXY_MAX_BODY_BYTES",
+        "value": "1048576"
+      },
+      {
+        "name": "LLM_API_KEY",
+        "valueFrom": {
+          "secretKeyRef": {
+            "name": "llm-runtime",
+            "key": "api-key"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/startupProbe",
+    "value": {
+      "httpGet": {
+        "path": "/healthz",
+        "port": 8000
+      },
+      "periodSeconds": 10,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/livenessProbe",
+    "value": {
+      "httpGet": {
+        "path": "/healthz",
+        "port": 8000
+      },
+      "periodSeconds": 10,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/readinessProbe",
+    "value": {
+      "httpGet": {
+        "path": "/readyz",
+        "port": 8000
+      },
+      "periodSeconds": 10,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/volumeMounts",
+    "value": [
+      {
+        "name": "h200-proxy",
+        "mountPath": "/opt/ieum-h200",
+        "readOnly": true
+      }
+    ]
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/volumes",
+    "value": [
+      {
+        "name": "h200-proxy",
+        "configMap": {
+          "name": "llm-h200-proxy"
+        }
+      }
+    ]
+  }
+]

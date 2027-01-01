@@ -1,0 +1,76 @@
+[
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/image",
+    "value": "ieum-rag:a45129253de80f11f056f1f27dc1eba14ba68acb"
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/imagePullPolicy",
+    "value": "Never"
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/env/0",
+    "value": {
+      "name": "ROUTE_MODE",
+      "value": "confidential"
+    }
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/env/12",
+    "value": {
+      "name": "LLM_MODE",
+      "value": "vllm"
+    }
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/env/13",
+    "value": {
+      "name": "VLLM_BASE_URL",
+      "value": "http://llm.app.svc.cluster.local:8000/v1"
+    }
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/env/14",
+    "value": {
+      "name": "VLLM_MODEL_ID",
+      "value": "safedesk-local"
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/env/-",
+    "value": {
+      "name": "VLLM_API_KEY",
+      "value": ""
+    }
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/env/15",
+    "value": {
+      "name": "AWS_TOOLS_MODE",
+      "value": "disabled"
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/env/-",
+    "value": {
+      "name": "LLM_TIMEOUT_SEC",
+      "value": "60.0"
+    }
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/env/-",
+    "value": {
+      "name": "MAX_REFERENCE_EVIDENCE_BYTES",
+      "value": "8192"
+    }
+  }
+]

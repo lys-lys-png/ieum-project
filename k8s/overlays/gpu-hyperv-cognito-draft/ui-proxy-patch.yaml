@@ -1,0 +1,15 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: app
+spec:
+  template:
+    spec:
+      containers:
+        - name: ui
+          env:
+            - name: HTTPS_PROXY
+              value: http://cognito-https-proxy.app.svc.cluster.local:3128
+            - name: NO_PROXY
+              value: "localhost,127.0.0.1,::1,gateway,gateway.app,gateway.app.svc,gateway.app.svc.cluster.local,.svc,.svc.cluster.local"
