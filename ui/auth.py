@@ -21,6 +21,12 @@ def logout():
 
 def require_relogin():
     st.session_state.clear()
+    st.session_state.reauth_required = True
+    # Replace the entire page even when a background job fragment saw the 401.
+    st.rerun()
+
+
+def show_relogin():
     st.error("사용자 토큰이 만료됐거나 인증 설정이 일치하지 않습니다.")
     if st.button("다시 로그인"):
         logout()

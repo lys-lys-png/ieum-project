@@ -1,5 +1,5 @@
 import streamlit as st
-from ui.api_client import call
+from ui.api_client import TemporaryFailure, call, read_status
 
 state = st.session_state
 user = state.user
@@ -13,13 +13,14 @@ def command(action, **fields):
         data["session_id"] = state.session["session_id"]
         if action not in ("status", "close"):
             data["revision"] = state.session["revision"]
-    state.session = call("POST", "/chat/session", json=data)
+    request = read_status if action == "status" else call
+    state.session = request("POST", "/chat/session", json=data)
 
 
 def reset():
     if state.get("session"):
         command("close")
-    for name in ("messages", "attachment", "session", "pending", "ops", "history", "used"):
+    for name in ("messages", "attachment", "session", "pending", "ops", "history", "used", "chat_retry"):
         state.pop(name, None)
     st.rerun()
 
@@ -47,6 +48,15 @@ items = session.get("evidence", [])
 selected = [e["id"] for e in items if e["selected"]]
 
 
+# Never replay an old request into a different conversation or evidence set.
+context = (session.get("session_id"), session.get("revision"), mode, tuple(selected))
+retry = state.get("chat_retry")
+if retry and (lost or retry["context"] != context):
+    state.pop("chat_retry")
+    retry = None
+    st.warning("대화 상태가 변경되어 이전 요청을 다시 보내지 않았습니다. 현재 대화를 확인하세요.")
+
+
 def label(item):
     data = item["payload"]
     if item["kind"] == "document":
@@ -65,14 +75,15 @@ if enabled:
         st.caption("일반채팅 · 승인된 질문만 외부로 전달됩니다.")
     if items:
         with st.expander(f"통합 분석 근거 · {len(selected)}개 선택", expanded=not secure):
-            st.caption("후보 생성 후 15분간 유효합니다. 새 일반 답변은 선택하지 않은 후보를 교체합니다.")
+            st.caption("근거는 최대 8개입니다. 후보 생성 후 15분간 유효합니다. 새 일반 답변은 선택하지 않은 후보를 교체합니다.")
             for item in items:
                 st.text(label(item))
                 st.caption("만료 " + item["expires_at"])
                 if not pending:
                     action = "remove" if item["selected"] else "select"
                     if st.button(
-                        "선택 해제" if item["selected"] else "근거 선택", key=action + item["id"]
+                        "선택 해제" if item["selected"] else "근거 선택", key=action + item["id"],
+                        disabled=action == "select" and len(selected) >= 8,
                     ):
                         command(action, evidence_id=item["id"])
                         st.rerun()
@@ -130,19 +141,43 @@ elif question and not lost:
         top_k=top_k,
         include_ops=ops,
     )
+elif retry:
+    st.warning(retry["message"])
+    st.caption("이전 질문과 당시 설정으로 다시 요청합니다. 이미 처리됐을 수 있습니다.")
+    st.text(retry["payload"]["question"])
+    if st.button("다시 요청"):
+        payload = retry["payload"]
+    if st.button("재요청 취소"):
+        state.pop("chat_retry")
+        st.rerun()
 if payload:
+    state.pop("chat_retry", None)
     if enabled:
         payload.update(
             session_id=session["session_id"],
             revision=session["revision"],
             evidence_ids=selected if secure else [],
         )
-    result = call("POST", "/chat", json=payload)
+    try:
+        result = call("POST", "/chat", json=payload, recoverable=True)
+    except TemporaryFailure as exc:
+        state.chat_retry = dict(context=context, payload=payload, message=str(exc))
+        st.rerun()
+    if enabled and (not isinstance(result.get("session"), dict)
+                    or result["session"].get("session_id") != session["session_id"]
+                    or result["session"].get("state") not in ("GENERAL", "PENDING", "SECURE")
+                    or not isinstance(result["session"].get("revision"), int)
+                    or not isinstance(result["session"].get("evidence"), list)):
+        st.error("대화 상태를 확인할 수 없습니다. 새로고침 후 다시 확인하세요.")
+        st.stop()
     if enabled:
         state.session = result["session"]
         if state.session["state"] == "PENDING":
             state.pending = payload
             st.rerun()
+    if not isinstance(result.get("answer"), str) or not isinstance(result.get("sources"), list):
+        st.error("답변을 확인할 수 없습니다. 대화 상태를 확인하세요.")
+        st.stop()
     messages.extend(
         [
             ("user", payload["question"], [], []),

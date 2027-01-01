@@ -134,7 +134,8 @@ def test_consent_and_lock_after_restart(live, env):
     assert c.ask(4, include_ops=True).status_code == 403
     assert c.ask(4).status_code == 200
     c.fail = True
-    assert c.ask(5).status_code == 503
+    timeout = c.ask(5)
+    assert timeout.status_code == 503 and timeout.json()["error"]["code"] == "D_TIMEOUT"
     assert [x[0] for x in c.calls] == ["internal-d.invalid"] * 2
 
 
@@ -350,3 +351,64 @@ def test_tenant_boundary_and_removal(live):
     assert c.action("select", 1, eid).status_code == 200
     assert c.action("remove", 2, eid).json()["evidence"] == []
     assert c.action("select", 3, eid).status_code == 409
+
+
+def test_exact_utf8_budget_and_rollback(live):
+    c = live
+    eid = c.ask(0).json()["session"]["evidence"][0]["id"]
+    ref = dict(evidence_id=eid, kind="document", **SOURCE, excerpt="한글" * 800 + "😀")
+    ref["excerpt"] += "x" * (8192 - len(json.dumps([ref], ensure_ascii=False).encode()))
+    assert len(json.dumps([ref], ensure_ascii=False).encode()) == 8192
+    c.resolved = {"excerpt": ref["excerpt"] + "!"}
+    rejected = c.action("select", 1, eid)
+    assert rejected.status_code == 413 and rejected.json()["error"]["code"] == "EVIDENCE_TOO_LARGE"
+    status = c.action("status").json()
+    assert status["revision"] == 1 and not status["evidence"][0]["selected"]
+    c.resolved = {"excerpt": ref["excerpt"]}
+    assert c.action("select", 1, eid).status_code == 200
+    c.action("prepare", 2)
+    c.action("confirm", 3)
+    result = c.ask(4, ids=[eid])
+    assert result.status_code == 200 and "excerpt" not in result.text
+    assert c.calls[-1][2]["reference_evidence"] == [ref]
+
+
+def test_eight_selected_ninth_rejected_before_resolve(live):
+    c = live
+    c.reply = {"sources": [SOURCE] * 9}
+    ids = [e["id"] for e in c.ask(0).json()["session"]["evidence"]]
+    c.reply = {}
+    for revision, eid in enumerate(ids[:8], 1):
+        assert c.action("select", revision, eid).status_code == 200
+    assert len(ids) == len(c.calls) == 9
+    assert c.action("select", 9, ids[8]).status_code == 413
+    assert len(c.calls) == 9
+    assert sum(e["selected"] for e in c.action("status").json()["evidence"]) == 8
+    c.action("prepare", 9)
+    c.action("confirm", 10)
+    assert c.ask(11, ids=ids).status_code == 422
+    for bad in (ids[:7], ids[:7] + [ids[0]]):
+        c.reply = {"reference_sources": bad}
+        assert c.ask(11, ids=ids[:8]).status_code == 502
+    c.reply = {}
+    assert c.ask(11, ids=ids[:8]).json()["reference_sources"] == ids[:8]
+
+
+def test_d_oversize_does_not_become_pdf_error(live, monkeypatch):
+    c = live
+    eid = c.ask(0).json()["session"]["evidence"][0]["id"]
+    c.action("select", 1, eid)
+    c.action("prepare", 2)
+    c.action("confirm", 3)
+
+    def reject(self, request):
+        assert request.url.host == "internal-d.invalid"
+        return httpx.Response(413, json={"error": {"code": "EVIDENCE_TOO_LARGE"}})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(httpx.HTTPTransport, "handle_request", reject)
+        response = c.ask(4, ids=[eid])
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "EVIDENCE_TOO_LARGE"
+    assert c.action("remove", 4, eid).status_code == 200
+    assert c.ask(5).status_code == 200

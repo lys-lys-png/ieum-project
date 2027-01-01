@@ -7,7 +7,18 @@ from gateway.config import base, required, seconds
 from ui.auth import require_relogin
 
 
-def call(method, path, *, cleanup=False, **options):
+class TemporaryFailure(Exception):
+    """Only UI-safe text. The caller decides whether to offer a retry."""
+
+
+def fail(message, recoverable):
+    if recoverable:
+        raise TemporaryFailure(message) from None
+    st.error(message)
+    st.stop()
+
+
+def call(method, path, *, cleanup=False, recoverable=False, **options):
     headers = options.pop("headers", {})
     if path != "/health" and "token" in st.session_state:
         headers["Authorization"] = "Bearer " + st.session_state.token
@@ -27,16 +38,24 @@ def call(method, path, *, cleanup=False, **options):
             timeout=seconds(os.getenv("REQUEST_TIMEOUT", "10")) + extra,
             **options,
         )
-        data = r.json()
+    except httpx.TimeoutException:
+        if not cleanup:
+            fail("응답 대기 시간이 초과됐습니다. 처리 결과를 확인할 수 없습니다.", recoverable)
+        return None
     except (httpx.HTTPError, ValueError, RuntimeError):
-        if cleanup:
-            return None
-        st.error("Gateway 주소, 연결 상태, 응답 형식을 확인하세요.")
-        st.stop()
+        if not cleanup:
+            fail("Gateway 주소와 연결 상태를 확인하세요.", recoverable)
+        return None
+    if not cleanup and r.status_code == 401:
+        require_relogin()
+    try:
+        data = r.json()
+    except (ValueError, RecursionError):
+        data = None
     if cleanup:
         return data if r.is_success else None
-    if r.status_code == 401:
-        require_relogin()
+    if r.is_success and not isinstance(data, dict):
+        fail("Gateway 응답 형식을 확인하세요.", recoverable)
     if (method == "POST" and path == "/documents" and r.status_code == 409
             and isinstance(data, dict) and data.get("code") == "CONFIRM_REQUIRED"
             and data.get("type") in ("contacts", "restricted")
@@ -52,6 +71,9 @@ def call(method, path, *, cleanup=False, **options):
             409: "같은 등록 키로 다른 문서를 요청했습니다.",
             413: "PDF는 10 MiB까지 등록할 수 있습니다.",
             415: "PDF 형식과 파일 유형을 확인하세요.",
+            408: "응답 대기 시간이 초과됐습니다.",
+            429: "요청이 많습니다. 잠시 후 다시 시도하세요.",
+            504: "응답 대기 시간이 초과됐습니다. 처리 결과를 확인할 수 없습니다.",
             500: "서버 처리 중 오류가 발생했습니다.",
             422: "입력값이나 연동 규격을 확인하세요.",
             502: "하위 서비스 인증 또는 응답 형식을 확인하세요.",
@@ -70,7 +92,10 @@ def call(method, path, *, cleanup=False, **options):
                 reason[422] = "파일을 안전하게 검사할 수 없어 등록을 중단했습니다."
         if path.startswith("/chat"):
             reason[409] = "대화 상태가 변경됐거나 근거가 만료됐습니다. 새로고침 후 다시 확인하세요."
-            reason[413] = "선택한 근거의 양을 줄여 주세요."
+            reason[413] = (
+                "질문이나 첨부 내용의 양을 줄여 주세요." if code == "D_REQUEST_TOO_LARGE"
+                else "선택한 근거의 양을 줄여 주세요. 근거를 자르지 않고 처리를 중단했습니다."
+            )
             reason[404] = "대화가 만료됐거나 조회할 수 없습니다. 새 대화를 시작하세요."
             reason[503] = "대화 저장소 또는 연동 서비스에 연결할 수 없어 처리를 중단했습니다."
         if method == "DELETE":
@@ -84,11 +109,28 @@ def call(method, path, *, cleanup=False, **options):
             reason[502] = "등록 결과를 확인할 수 없습니다. 중복 등록 전에 관리자에게 요청 ID를 전달하세요."
         elif code == "CLASSIFICATION_DENIED":
             reason[403] = "미분류 입력이거나 기밀 권한이 없습니다. 승인된 질문과 대화 기록을 확인하세요."
-        st.error(
+        elif code in ("D_TIMEOUT", "E_TIMEOUT"):
+            reason[503] = "응답 대기 시간이 초과됐습니다. 처리 결과를 확인할 수 없습니다."
+        transient = r.status_code in (408, 429, 500, 502, 503, 504) and code not in (
+            "E_SERVICE_AUTH_FAILED", "D_SERVICE_AUTH_FAILED", "D_INVALID_REFERENCES",
+            "E_INVALID_RESPONSE", "D_INVALID_RESPONSE", "JOB_TARGET_CHANGED",
+        )
+        fail(
             f"{r.status_code} · "
             + reason.get(r.status_code, "요청 처리 실패")
             + " · "
-            + r.headers.get("X-Request-ID", "")
+            + r.headers.get("X-Request-ID", ""),
+            recoverable and transient,
         )
-        st.stop()
     return data
+
+
+def read_status(method, path, **options):
+    """Offer a page refresh for prerequisite reads without replaying a write."""
+    try:
+        return call(method, path, recoverable=True, **options)
+    except TemporaryFailure as exc:
+        st.warning(str(exc))
+        # The click starts a fresh script run, which repeats only the status check.
+        st.button("연결 다시 확인")
+        st.stop()

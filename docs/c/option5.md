@@ -11,14 +11,22 @@
 
 1. UI와 Gateway에 같은 커밋 태그를 사용한다. [기존 설정](../contract.md)을 유지한다. 두 기능 스위치는 기본값 false다. 기존 D 서비스 JWT와 E의 HS256/RS256 선택은 유지한다. 운영 조회는 모든 모드에서 관리자 + 별도 승인으로 제한한다. `INFRA_READ_SUBS_FILE`에 승인된 Cognito sub의 UTF-8 SHA-256을 소문자 64자리로 한 줄에 하나씩 마운트한다. 파일 누락·오류 시 거부한다. 토큰·sub·목록은 저장소에 올리지 않는다.
 2. B·E가 내부 DB에 계약을 반영한 뒤 전용 계정의 PostgreSQL 접속 문자열 파일을 `CHAT_DSN_FILE`로 주입하고 `CHAT_ENABLED=true`를 설정한다. 운영은 인증서 검증 연결을 사용한다. Gateway는 DDL을 실행하지 않는다. `/ready`에서 스키마·CRUD 권한을 확인한다. 이 단계는 현재 D로도 가능하다. UI가 `/me`에서 활성 여부를 확인한다. 활성화 중에는 세션 없는 구형 /chat 요청을 거부한다. 혼합 버전으로 운영하지 않는다.
-3. D의 내부 응답 규격과 A의 외부 라우팅 검증 후 `CHAT_REFERENCES_ENABLED=true`와 `CHAT_RESOLVE_PATH`를 설정한다. 경로 미설정 시 문서 선택이 숨겨진다. D `b696905`의 경로는 `/rag/evidence/resolve`다. A의 ALB가 이 경로를 RAG로 전달해야 한다. 기존 AWS_RAG_URL 뒤에 붙인다. 현재 B CPU 설정의 빈 AWS_RAG_URL로는 근거 기능을 켜지 않는다.
+3. D의 내부 응답 규격과 A의 외부 라우팅 검증 후 `CHAT_REFERENCES_ENABLED=true`와 `CHAT_RESOLVE_PATH`를 설정한다. 경로 미설정 시 문서 선택이 숨겨진다. D `a451292`의 경로는 `/rag/evidence/resolve`다. A의 ALB가 이 경로를 RAG로 전달해야 한다. 기존 AWS_RAG_URL 뒤에 붙인다. 현재 B CPU 설정의 빈 AWS_RAG_URL로는 근거 기능을 켜지 않는다.
 4. 합성 자료로 일반 조회 → 선택 → 동의 → 내부 답변 → 만료·종료를 확인한다. 장애 시 새 요청을 중지하고 활성 세션을 종료한 뒤 양쪽 이미지를 함께 복구한다. 사용 중인 보안 대화를 일반 모드로 전환하지 않는다.
 
-## D와 확정할 JSON 계약안
+## D 연동 규격과 오류 처리
 
 - 선택 시 외부 D에 서비스 JWT와 `doc_id, version, page, chunk_id`를 보낸다. D는 부서·인가·활성 버전을 재검증하고 동일한 4개 값과 `status=READY, classification=GENERAL, excerpt`를 반환한다. 미승인·변경·민감 구절은 거부한다.
-- 내부 요청의 `reference_evidence[]`는 공통 `evidence_id, kind`에 문서면 `kind=document`와 위 4개 값·excerpt, 운영이면 `kind=ops`와 `tool, region, observed_at, status, data`를 담는다. 최대 8개, JSON 기준 기본 8192바이트(`CHAT_REFERENCE_BYTES`). 모델 토큰 한도는 B·D 확인 후 조정한다.
-- 사용한 사전 근거 ID 배열 `reference_sources`와 요청과 동일한 `request_id`가 필요하다. 신규 AWS 조회와 구분해 `ops_evidence=[]`를 유지한다. 구버전 D의 필드 누락, 미전달 ID·중복 ID 인용은 502로 처리한다. 근거가 없으면 기존 D 요청 형식을 유지한다.
+- 내부 요청의 `reference_evidence[]`는 공통 `evidence_id, kind`에 문서면 `kind=document`와 위 4개 값·excerpt, 운영이면 `kind=ops`와 `tool, region, observed_at, status, data`를 담는다. 최대 8개, JSON 기준 기본 8192바이트(`CHAT_REFERENCE_BYTES`). D `a451292`의 `MAX_REFERENCE_EVIDENCE_BYTES`도 같은 값으로 설정한다. 양쪽 모두 `len(json.dumps(refs, ensure_ascii=False).encode("utf-8"))`를 사용한다. JSON 구조와 공백까지 포함한다. H200 실측 시 시스템 지시, 질문, 검색 결과, 답변 토큰까지 고려해 조정한다.
+- 9번째 선택은 외부 구절 조회 전에 거부한다. 직접 요청에서 ID 9개를 보내면 입력 검증 오류 422다. 선택 중 바이트 초과 또는 D의 근거 용량 초과는 413 `EVIDENCE_TOO_LARGE`로 처리한다. 기존 선택과 대화 버전은 유지한다. 사용자가 근거를 해제한 뒤 다시 질문한다. PDF 업로드 한도와는 별개다.
+- 사용한 사전 근거 ID 배열 `reference_sources`와 요청과 동일한 `request_id`가 필요하다. 신규 AWS 조회와 구분해 `ops_evidence=[]`를 유지한다. 구버전 D의 필드 누락, 선택한 ID 일부 누락, 미전달 ID·중복 ID 인용은 502로 처리한다. 근거가 없으면 기존 D 요청 형식을 유지한다.
+
+## 재요청과 인증 만료
+
+- 채팅 전송이 지연되거나 일시적으로 실패하면 이전 질문을 확인하고 직접 다시 요청한다. 대화 ID, 버전, 모드, 선택 근거가 바뀐 경우에는 재전송하지 않는다. 이미 처리된 응답을 복구하는 기능은 없다. 세션 기능이 꺼져 있으면 서버 처리 여부를 확인할 수 없으므로 중복 추론이 가능하다.
+- 등록 응답을 받지 못하면 같은 화면에서 같은 파일과 등급, 확인 동작 및 등록 키를 사용해 직접 재시도한다. 파일이나 등급을 바꾸면 새 요청이다. 작업 ID를 받은 뒤에는 처리 상태만 새로고침한다. 자동 조회는 3초 간격으로 최대 20회 진행하며 조회 오류 시 중지한다.
+- 사용자 인증 오류 401은 화면의 세션 자료와 재요청을 지우고 다시 로그인하도록 안내한다. D·E 서비스 인증 실패는 Gateway 502로 전달하며 사용자를 로그아웃시키지 않는다.
+- E `9fc15eb`부터 내부 전용 `document_backend/migrate_internal.py`로 스키마를 적용할 수 있다. 기존 수동 적용본이 있다면 스키마와 기록을 먼저 대조한다. 전용 계정에 DB CONNECT, 스키마 USAGE 및 두 테이블 SELECT·INSERT·UPDATE·DELETE를 따로 부여한다.
 
 ## 검증과 한계
 

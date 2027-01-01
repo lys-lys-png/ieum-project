@@ -50,6 +50,8 @@ class Downstream:
                     headers={**(headers or {}), "Authorization": "Bearer " + token},
                     **options,
                 )
+        except httpx.TimeoutException:
+            raise HTTPException(503, service + "_TIMEOUT") from None
         except httpx.HTTPError:
             raise HTTPException(503, service + "_UNAVAILABLE") from None
         try:
@@ -64,8 +66,17 @@ class Downstream:
                 raise HTTPException(502, "DOCUMENT_DELETE_UNSUPPORTED")
             if code == 409:
                 raise HTTPException(409, "DOCUMENT_CONFLICT")
+        if code in (408, 504):
+            raise HTTPException(503, service + "_TIMEOUT")
         if code == 401:
             raise HTTPException(502, service + "_SERVICE_AUTH_FAILED")
+        if service == "D" and code == 413:
+            error = data.get("error") if isinstance(data, dict) else None
+            if (options.get("json", {}).get("reference_evidence")
+                    or (isinstance(error, dict) and error.get("code") == "EVIDENCE_TOO_LARGE")
+                    or (isinstance(data, dict) and data.get("detail") == "EVIDENCE_TOO_LARGE")):
+                raise HTTPException(413, "EVIDENCE_TOO_LARGE")
+            raise HTTPException(413, "D_REQUEST_TOO_LARGE")
         if code in (403, 404, 409, 413, 415, 422, 500, 503):
             detail = data.get("detail") if isinstance(data, dict) else None
             if service == "E" and isinstance(detail, str) and detail in {
@@ -117,7 +128,7 @@ class Downstream:
         if references:
             sent = {r["evidence_id"] for r in references}
             used = set(ans.reference_sources)
-            if (not used.issubset(sent) or len(used) != len(ans.reference_sources)
+            if (used != sent or len(used) != len(ans.reference_sources)
                     or ans.request_id != rid):
                 raise HTTPException(502, "D_INVALID_REFERENCES")
         if ans.ops_evidence and not q.include_ops:

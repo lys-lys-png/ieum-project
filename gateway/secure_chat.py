@@ -76,6 +76,8 @@ def choose(db, row, user, cmd, api, config, rid):
         raise HTTPException(409, "EVIDENCE_UNAVAILABLE")
     if row["state"] != "GENERAL" or item["selected"]:
         raise HTTPException(409, "CHAT_STATE_CONFLICT")
+    if sum(e["selected"] for e in items) >= MAX_SELECTED:
+        raise HTTPException(413, "EVIDENCE_TOO_LARGE")
     data = item["payload"]
     if item["kind"] == "document":
         if not config.resolve_path:

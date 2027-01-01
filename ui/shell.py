@@ -3,7 +3,7 @@ from time import monotonic
 
 import streamlit as st
 
-from ui.api_client import call
+from ui.api_client import read_status
 from ui.auth import logout
 
 
@@ -16,7 +16,7 @@ def idle_guard():
 def render():
     idle_guard()
     st.session_state.active_at = monotonic()
-    user = call("GET", "/me")
+    user = read_status("GET", "/me")
     if st.session_state.get("user") != user:
         if (
             st.session_state.get("session")
@@ -28,6 +28,8 @@ def render():
         for k in [
             "session",
             "pending",
+            "chat_retry",
+            "upload_retry",
             "used",
             "history",
             "ops",

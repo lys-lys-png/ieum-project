@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 import streamlit as st
-from ui.api_client import call
+from ui.api_client import TemporaryFailure, call
 
 user = st.session_state.user
 if user["role"] != "admin":
@@ -68,6 +68,7 @@ if deleted := st.session_state.pop("deleted_document", None):
     st.success(f"검색 대상에서 제외했습니다. 문서 ID · {deleted}")
 if st.toggle("내 등록 문서 목록 및 삭제", key="show_documents"):
     st.session_state.pop("pdf_confirm", None)
+    st.session_state.pop("upload_retry", None)
     show_registrations()
     st.stop()
 
@@ -80,6 +81,7 @@ if state.pop("pdf_review_reset", False):
 selection = (file.file_id, grade) if file is not None else None
 if state.get("upload") != selection:
     state.pop("pdf_confirm", None)
+    state.pop("upload_retry", None)
     state.upload = selection
     state.upload_key = uuid4().hex
 
@@ -88,17 +90,24 @@ def submit_document(action=None):
     fields = {"classification": grade}
     if action:
         fields.update(action=action, confirmation=state.pdf_confirm["confirmation"])
-    for name in ("job", "job_grade", "poll"):
-        state.pop(name, None)
-    result = call(
-        "POST", "/documents",
-        headers={"Idempotency-Key": state.upload_key},
-        data=fields,
-        files={"file": ("document.pdf", file.getvalue(), "application/pdf")},
-    )
+    state.pop("upload_retry", None)
+    try:
+        result = call(
+            "POST", "/documents", recoverable=True,
+            headers={"Idempotency-Key": state.upload_key},
+            data=fields,
+            files={"file": ("document.pdf", file.getvalue(), "application/pdf")},
+        )
+    except TemporaryFailure as exc:
+        state.upload_retry = dict(action=action, message=str(exc))
+        st.rerun()
     if result.get("code") == "CONFIRM_REQUIRED":
         state.pdf_confirm = result
+    elif not all(isinstance(result.get(k), str) and result[k] for k in ("document_id", "job_id")):
+        st.error("등록 결과를 확인할 수 없습니다. 다시 등록하기 전에 내 등록 문서 목록을 확인하세요.")
+        st.stop()
     else:
+        state.pop("poll", None)
         state.pop("pdf_confirm", None)
         state.job = result
         state.job_grade = result.get("classification", grade)
@@ -106,8 +115,19 @@ def submit_document(action=None):
     st.rerun()
 
 
+retry = state.get("upload_retry")
+if retry:
+    st.warning(retry["message"])
+    st.caption("등록됐을 수 있습니다. 같은 파일과 등급, 같은 등록 키로만 재시도합니다.")
+    if st.button("업로드 다시 요청"):
+        submit_document(retry["action"])
+    if st.button("재요청 취소"):
+        state.pop("upload_retry")
+        state.pop("pdf_confirm", None)
+        st.rerun()
+
 review = state.get("pdf_confirm")
-if review and file is not None and grade == "general":
+if not retry and review and file is not None and grade == "general":
     contacts = review["type"] == "contacts"
     if contacts:
         labels = []
@@ -135,7 +155,7 @@ if review and file is not None and grade == "general":
         submit_document(decision)
     st.stop()
 
-if st.button("문서 등록", disabled=file is None):
+if not retry and st.button("문서 등록", disabled=file is None):
     submit_document()
 
 
@@ -151,13 +171,30 @@ def progress(job):
         st.caption(f"최종 등급 · {GRADES[job['classification']]}  |  {route}")
     if st.button("처리 상태 새로고침"):
         poll.update(count=0, done=False)
-    if not poll["done"] and poll["count"] < 20:
+        poll.pop("paused", None)
+    if not poll.get("paused") and not poll["done"] and poll["count"] < 20:
         poll["count"] += 1
-        poll["info"] = call("GET", "/jobs/" + uid)
-        poll["done"] = poll["info"]["status"] == "FAILED"
-        if poll["info"]["status"] == "SUCCEEDED":
-            poll["doc"] = call("GET", "/documents/" + job["document_id"])
-            poll["done"] = poll["doc"]["status"] in ("READY", "FAILED")
+        # A non-retryable HTTP error stops this run. Keep the fragment paused.
+        poll["paused"] = "처리 상태를 확인하지 못했습니다."
+        try:
+            info = call("GET", "/jobs/" + uid, recoverable=True)
+            if not isinstance(info.get("status"), str):
+                raise TemporaryFailure("작업 상태 응답을 확인할 수 없습니다.")
+            poll["info"] = info
+            poll["done"] = info["status"] == "FAILED"
+            if info["status"] == "SUCCEEDED":
+                doc = call("GET", "/documents/" + job["document_id"], recoverable=True)
+                if not isinstance(doc.get("status"), str) or "version" not in doc:
+                    raise TemporaryFailure("문서 상태 응답을 확인할 수 없습니다.")
+                poll["doc"] = doc
+                poll["done"] = doc["status"] in ("READY", "FAILED")
+            poll.pop("paused")
+        except TemporaryFailure as exc:
+            poll["paused"] = str(exc)
+    if poll.get("paused"):
+        st.warning(poll["paused"] + " 파일을 다시 등록하지 말고 처리 상태를 새로고침하세요.")
+        st.caption("작업 ID · " + uid)
+        return
     if poll["count"] >= 20 and not poll["done"]:
         st.caption("자동 조회가 끝났습니다. 새로고침으로 다시 확인하세요.")
     info = poll.get("info", {"status": "PENDING"})
@@ -180,4 +217,6 @@ def progress(job):
 
 
 if job := st.session_state.get("job"):
+    if retry:
+        st.caption("아래 상태는 이전에 등록이 확인된 작업입니다.")
     progress(job)
