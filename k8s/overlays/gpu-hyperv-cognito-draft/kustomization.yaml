@@ -11,3 +11,9 @@ configMapGenerator:
       - squid.conf
 patches:
   - path: ui-proxy-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: ui
+      namespace: app
