@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from scripts.check_internal import check
 
 
 @pytest.mark.skipif(
@@ -18,7 +19,9 @@ def test_option5_contract():
         # Refuse to touch an existing schema. All changes are rolled back.
         with db.transaction(force_rollback=True):
             assert db.execute("SELECT to_regnamespace('ieum_chat')").fetchone()[0] is None
+            assert "SCHEMA_MISSING" in check(db)
             db.execute(sql)
+            assert check(db) == []
             session, evidence = uuid4(), uuid4()
             db.execute(
                 """INSERT INTO ieum_chat.sessions

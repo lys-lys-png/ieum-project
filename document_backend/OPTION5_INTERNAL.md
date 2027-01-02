@@ -21,6 +21,7 @@ C의 Gateway에서 사용자와 세션 소유권을 함께 검사하고 만료�
 3. `document_backend`에서 `python migrate_internal.py`를 실행한다.
 4. `public.ieum_internal_migrations`의 적용 기록과 두 테이블 및 인덱스를 확인한다. 같은 명령의 재실행은 적용된 파일을 건너뛴다. 기존 스키마가 있고 적용 기록이 없다면 먼저 스키마를 비교한다. 자동으로 덮어쓰지 않는다.
 5. B가 확정한 Gateway 전용 계정에 스키마 USAGE와 필요한 테이블 권한만 부여한다. C와 세션 갱신 및 근거 삭제에 필요한 권한을 확인한 뒤 Kubernetes에 연결한다. 계정 생성과 권한 부여는 이 마이그레이션에 포함하지 않는다.
+6. Gateway 전용 계정의 접속 정보를 사용해 `python -m scripts.check_internal`을 실행한다. 읽기 전용으로 필수 열의 타입·NULL 제한과 CONNECT·USAGE·CRUD 권한을 확인한다. 제약조건 전체나 실제 Gateway 동작을 검사하지는 않는다.
 
 ## 로컬 검증
 
@@ -31,6 +32,11 @@ C의 Gateway에서 사용자와 세션 소유권을 함께 검사하고 만료�
 시험은 스키마가 이미 있으면 중단하며 변경을 롤백한다.
 변수가 없으면 통합 시험을 생략한다. 이 시험은 Gateway 권한과 TTL 정리 작업,
 실제 Kubernetes 연동까지 검증하지 않는다.
+
+최신 D 저장소의 `rag` 패키지와 해당 의존성을 로컬에 준비한 경우
+`PYTHONPATH`에 그 저장소 루트를 지정하고 `IEUM_RAG_TEST=1`로
+`tests/test_rag_resolve_contract.py`와 기존 D 계약 시험을 실행한다.
+선택 구절의 부서·버전·페이지·등급 불일치 차단을 합성 자료로 확인한다.
 
 ## 12월 31일 통합 및 DR 확인 항목
 
